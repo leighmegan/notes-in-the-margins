@@ -6,7 +6,7 @@ import * as B from './backup.js';
 import * as C from './crypto.js';
 import { icon } from './icons.js';
 import { openEditor, entryMenu } from './editor.js';
-import { esc, h, sheet, confirmDialog, choiceDialog, promptDialog, toast, fmtDate, plainText } from './ui.js';
+import { esc, h, sheet, confirmDialog, choiceDialog, promptDialog, toast, fmtDate, plainText, nativeUI } from './ui.js';
 
 const app = document.getElementById('app');
 let editorApi = null;
@@ -132,6 +132,7 @@ async function renderLock() {
     catch (x) { err.hidden = false; err.textContent = x.message; btn.disabled = false; btn.textContent = 'Unlock'; }
   };
   app.querySelector('[data-a=faceid]')?.addEventListener('click', async () => {
+    nativeUI.expect();
     try { await S.unlockWithPasskey(pk); afterUnlock(); }
     catch (x) { err.hidden = false; err.textContent = x.message || 'Face ID didn’t work. Use the passphrase.'; }
   });
@@ -188,7 +189,6 @@ function renderSetup() {
     if (a !== b) { err.hidden = false; err.textContent = 'The two passphrases don’t match.'; return; }
     if (a.length < 8) { err.hidden = false; err.textContent = 'Use at least 8 characters.'; return; }
     await S.createJournal(a);
-    await db.meta.set('coverMethod', 'any');
     afterUnlock(true);
   };
   app.querySelector('[data-a=restore]').onclick = () => pickFile(async (file) => {
@@ -198,7 +198,6 @@ function renderSetup() {
       await B.replaceAll(res.payload);
       await db.meta.set('lastSyncAt', new Date().toISOString());
       await db.meta.set('lastBackupAt', res.payload.exportedAt);
-      await db.meta.set('coverMethod', 'any');
       await S.lock(); await S.unlockWithPassphrase(res.passphrase);
       toast(`Restored ${res.payload.entries.length} entries`);
       afterUnlock(true);
@@ -218,6 +217,7 @@ function pickFile(cb) {
   const inp = document.createElement('input');
   inp.type = 'file'; inp.accept = `.${CONFIG.backupExtension},.zip,application/octet-stream,application/zip`;
   inp.onchange = () => inp.files[0] && cb(inp.files[0]);
+  nativeUI.expect();
   inp.click();
 }
 
@@ -446,8 +446,9 @@ async function renderSettings() {
   const last = await db.meta.get('lastBackupAt');
   const lastSync = await db.meta.get('lastSyncAt');
   const pk = await S.passkeyInfo();
-  const method = (await db.meta.get('coverMethod')) || 'any';
-  const autoCover = (await db.meta.get('autoCover')) !== false;
+  await loadCoverPrefs();
+  const method = coverPrefs.method;
+  const autoCover = coverPrefs.auto;
   const snaps = await B.listSnapshots();
   const persisted = (await navigator.storage?.persisted?.()) || false;
   const est = await navigator.storage?.estimate?.().catch(() => null);
@@ -494,13 +495,13 @@ async function renderSettings() {
       <a class="menu-item" href="#/templates">${icon('template')}<span>Templates</span></a>
       <a class="menu-item" href="#/trash">${icon('trash')}<span>Trash (${S.trashedEntries().length})</span></a>
     </div>
-    <p class="small faint center">${S.liveEntries().length} entries · ${est ? `${(est.usage / 1048576).toFixed(1)} MB used` : ''} · Storage ${persisted ? 'protected' : 'not protected yet'} · v1.0.4</p>
+    <p class="small faint center">${S.liveEntries().length} entries · ${est ? `${(est.usage / 1048576).toFixed(1)} MB used` : ''} · Storage ${persisted ? 'protected' : 'not protected yet'} · v1.0.5</p>
   `);
   app.querySelector('[data-a=method]').value = method;
 
   const on = (a, fn) => app.querySelector(`[data-a=${a}]`)?.addEventListener('click', fn);
-  on('backup', async () => { try { const n = await B.exportBackup('backup'); toast(`Saved ${n}`); renderSettings(); } catch (x) { toast(x.message); } });
-  on('syncout', async () => { try { const n = await B.exportBackup('sync'); toast(`Saved ${n}. Open it on the other device with Sync in.`); renderSettings(); } catch (x) { toast(x.message); } });
+  on('backup', async () => { nativeUI.expect(); try { const n = await B.exportBackup('backup'); toast(`Saved ${n}`); renderSettings(); } catch (x) { toast(x.message); } });
+  on('syncout', async () => { nativeUI.expect(); try { const n = await B.exportBackup('sync'); toast(`Saved ${n}. Open it on the other device with Sync in.`); renderSettings(); } catch (x) { toast(x.message); } });
   on('syncin', () => pickFile((f) => doImport(f, 'merge')));
   on('restore', () => pickFile((f) => doImport(f, 'replace')));
   app.querySelectorAll('[data-snap]').forEach((b) => (b.onclick = async () => {
@@ -509,25 +510,27 @@ async function renderSettings() {
   }));
   on('pk', async () => {
     try {
+      nativeUI.expect();
       const r = await S.enrollPasskey();
-      await db.meta.set('coverMethod', 'faceid');
+      await loadCoverPrefs();
       toast(r.canUnlock ? 'Face ID is on' : r.needsFinish ? 'Almost done. Tap Finish Face ID setup.' : 'Face ID works for the cover. This device can’t unlock with it, so keep using the passphrase.');
       renderSettings();
     } catch (x) { toast(x.name === 'NotAllowedError' ? 'Face ID setup cancelled' : 'Couldn’t set up Face ID on this device'); }
   });
   on('finishpk', async () => {
     try {
+      nativeUI.expect();
       const r = await S.finishPasskey(pk);
       toast(r.canUnlock ? 'Face ID is on' : 'Face ID works for the cover. This device can’t unlock with it, so keep using the passphrase.');
     } catch (x) { toast(x.name === 'NotAllowedError' ? 'Face ID cancelled' : 'Face ID didn’t work. Try again.'); }
     renderSettings();
   });
-  on('rmpk', async () => { await S.removePasskey(); if (method === 'faceid') await db.meta.set('coverMethod', 'any'); renderSettings(); });
+  on('rmpk', async () => { await S.removePasskey(); if ((await db.meta.get('coverMethodChosen')) === 'faceid') await db.meta.set('coverMethodChosen', null); await loadCoverPrefs(); renderSettings(); });
   app.querySelector('[data-a=method]').onchange = async (e) => {
     if (e.target.value === 'pin' && !(await db.meta.get('coverPin'))) { if (!(await setPin())) { e.target.value = method; return; } }
-    await db.meta.set('coverMethod', e.target.value); toast('Saved');
+    await db.meta.set('coverMethodChosen', e.target.value); await loadCoverPrefs(); toast('Saved');
   };
-  app.querySelector('[data-a=autocover]').onchange = (e) => db.meta.set('autoCover', e.target.checked);
+  app.querySelector('[data-a=autocover]').onchange = async (e) => { await db.meta.set('autoCover', e.target.checked); await loadCoverPrefs(); };
   on('pin', () => setPin());
   on('chpass', async () => {
     const oldP = await promptDialog('Current passphrase', { type: 'password', ok: 'Next', autocomplete: 'current-password' }); if (!oldP) return;
@@ -554,6 +557,7 @@ async function setPin() {
   const b = await promptDialog('Type the PIN again', { type: 'password', ok: 'Save' });
   if (a !== b) { toast('The PINs don’t match.'); return false; }
   await db.meta.set('coverPin', await C.hashPin(a));
+  await loadCoverPrefs();
   toast('PIN saved');
   return true;
 }
@@ -602,12 +606,26 @@ function conflictDialog({ local, remote }, n, total) {
 }
 
 // ---------- privacy cover ----------
+// Settings are loaded ahead of time so the cover can appear instantly (no waiting on storage),
+// and so a tap can start Face ID right away (Safari requires that).
+let coverPrefs = { method: 'passphrase', pk: null, pinSet: false, auto: true };
+async function loadCoverPrefs() {
+  const pk = await S.passkeyInfo();
+  const pinSet = !!(await db.meta.get('coverPin'));
+  let method = await db.meta.get('coverMethodChosen');
+  if (method === 'faceid' && !pk) method = null;
+  if (method === 'pin' && !pinSet) method = null;
+  // Default when nothing is chosen: Face ID if set up, else PIN if set, else the passphrase.
+  if (!method) method = pk ? 'faceid' : pinSet ? 'pin' : 'passphrase';
+  coverPrefs = { method, pk, pinSet, auto: (await db.meta.get('autoCover')) !== false };
+}
+S.onChange((what) => { if (what === 'unlock') loadCoverPrefs(); });
+
 let coverEl = null;
-async function showCover() {
+function showCover() {
   if (coverEl || !S.isUnlocked()) return;
   document.activeElement?.blur?.();
-  const method = (await db.meta.get('coverMethod')) || 'any';
-  if (coverEl) return;
+  const { method, pk, pinSet } = coverPrefs;
   coverEl = h(`<div class="cover" role="button" tabindex="0" aria-label="Privacy cover. Tap to unlock."><div class="cover-box"></div></div>`);
   document.body.appendChild(coverEl);
   document.documentElement.classList.add('covered'); // freeze the page underneath
@@ -621,12 +639,7 @@ async function showCover() {
     setTimeout(() => ['pointerdown', 'keydown', 'mousemove'].forEach((ev) => window.addEventListener(ev, once, true)), 400);
     return;
   }
-  // Face ID, PIN and passphrase: the cover stays blank; touching anywhere asks.
-  // Load everything now, so the tap handler can start Face ID immediately (Safari requires it).
-  const pk = await S.passkeyInfo();
-  const pinSet = !!(await db.meta.get('coverPin'));
   const fallback = pinSet ? 'pin' : 'passphrase';
-  const first = method === 'faceid' && !pk ? fallback : method; // Face ID chosen but no passkey: use the fallback
   let busy = false, lastTouch = 0;
 
   function showField(kind, note = '') {
@@ -654,8 +667,9 @@ async function showCover() {
     if (e.type === 'touchend') { lastTouch = Date.now(); e.preventDefault(); }
     else if (Date.now() - lastTouch < 800) return; // the click that follows a touch
     if (busy) return;
-    if (first === 'faceid') {
+    if (method === 'faceid') {
       busy = true;
+      nativeUI.expect();
       S.verifyPasskey(pk).then((ok) => { // Face ID starts synchronously inside this tap
         busy = false;
         if (ok) clear();
@@ -664,19 +678,19 @@ async function showCover() {
       return;
     }
     const field = box.querySelector('.cover-input');
-    if (field) field.focus(); else showField(first);
+    if (field) field.focus(); else showField(method);
   }
   coverEl.addEventListener('touchend', onTap, { passive: false });
   coverEl.addEventListener('click', onTap);
   coverEl.addEventListener('keydown', (e) => { if (e.target === coverEl && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onTap(e); } });
 }
 
-document.addEventListener('visibilitychange', async () => {
-  if (document.visibilityState !== 'hidden' || !S.isUnlocked()) return;
-  document.body.classList.add('veil'); // instant blur, before the app switcher snapshot
-  if ((await db.meta.get('autoCover')) !== false) await showCover();
-  document.body.classList.remove('veil');
-});
+// Cover as early as the browser tells us we're leaving. On iPhone, window blur fires when the
+// app switcher starts opening, before the page is hidden.
+function autoCover() { if (S.isUnlocked() && coverPrefs.auto) showCover(); }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') autoCover(); });
+window.addEventListener('pagehide', autoCover);
+if (isIOS) window.addEventListener('blur', () => { if (!nativeUI.active) autoCover(); });
 
 // ---------- start ----------
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js').catch(() => {});

@@ -3,7 +3,7 @@ import { CONFIG } from '../config.js';
 import * as S from './store.js';
 import { sanitize } from './sanitize.js';
 import { icon } from './icons.js';
-import { esc, h, sheet, promptDialog, confirmDialog, toast, fmtDate, plainText } from './ui.js';
+import { esc, h, sheet, promptDialog, confirmDialog, toast, fmtDate, plainText, nativeUI } from './ui.js';
 
 const LABELS = {
   bold: 'Bold', italic: 'Italic', underline: 'Underline', strike: 'Strikethrough', highlight: 'Highlight', link: 'Link',
@@ -138,7 +138,7 @@ export function openEditor(root, entry, { onBack, onMenu }) {
       p.querySelector('input').onchange = (e) => setEx('words', e.target.checked);
     }
   }
-  const geo = () => new Promise((res, rej) => navigator.geolocation
+  const geo = () => new Promise((res, rej) => (nativeUI.expect(), navigator.geolocation)
     ? navigator.geolocation.getCurrentPosition((p) => res(p.coords), rej, { timeout: 10000, maximumAge: 600000 })
     : rej(new Error('no geo')));
   const wordCount = () => (plainText(body.innerHTML).match(/\S+/g) || []).length;

@@ -72,3 +72,15 @@ export function plainText(html) {
   d.querySelectorAll('li,p,h2,h3,br,blockquote').forEach((n) => n.after(' '));
   return d.textContent.replace(/\s+/g, ' ').trim();
 }
+
+// iPhone fires window "blur" for system sheets too (Face ID, share sheet, file picker, permission
+// prompts). Call nativeUI.expect() right before opening one so the privacy cover doesn't pop up.
+export const nativeUI = {
+  active: false,
+  expect() {
+    this.active = true;
+    const off = () => setTimeout(() => { this.active = false; }, 300);
+    window.addEventListener('focus', off, { once: true });
+    setTimeout(() => { this.active = false; }, 120000);
+  },
+};
