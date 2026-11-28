@@ -388,21 +388,44 @@ export function openEditor(root, entry, { onBack, onMenu }) {
     flushPending();
     document.removeEventListener('selectionchange', onSel);
     if (vv) { vv.removeEventListener('resize', dockToKeyboard); vv.removeEventListener('scroll', dockToKeyboard); }
+    document.documentElement.classList.remove('editing');
     // An untouched blank entry is not worth keeping.
     if (!entry.title.trim() && !plainText(entry.body) && !Object.keys(entry.extras || {}).length) {
       await S.destroyEntry(entry.id);
     }
   }
 
-  // Keep the toolbar right above the on-screen keyboard (iPhone).
+  // iPhone keyboard handling. The editor is pinned to the *visible* part of the screen, so when
+  // the keyboard opens the editor shrinks to fit above it: the toolbar sits on the keyboard, the
+  // title bar stays at the top, and only the writing area scrolls. Without this, iPhone scrolls
+  // the whole page and the toolbar ends up floating over the text.
   const vv = window.visualViewport;
+  const ed = root.querySelector('.editor');
+  const scroller = $('.editor-scroll');
+  document.documentElement.classList.add('editing');
   function dockToKeyboard() {
-    const dock = $('.dock'); if (!dock) return;
-    const gap = window.innerHeight - vv.height - vv.offsetTop;
-    dock.style.transform = gap > 0 ? `translateY(${-gap}px)` : '';
-    dock.classList.toggle('kb', gap > 0); // keyboard open: no home-bar padding needed
+    if (!vv || !ed.isConnected) return;
+    ed.style.height = vv.height + 'px';
+    ed.style.transform = `translateY(${vv.offsetTop}px)`;
+    ed.classList.toggle('kb', window.innerHeight - vv.height > 80);
+    if (window.scrollY) window.scrollTo(0, 0);
+    keepCaretVisible();
+  }
+  // Scroll the writing area (not the page) so the line you're typing on stays in view.
+  function keepCaretVisible() {
+    const sel = getSelection();
+    if (!sel.rangeCount || !scroller.contains(sel.anchorNode)) return;
+    let r = sel.getRangeAt(0).getClientRects()[0];
+    if (!r) { const n = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement; r = n?.getBoundingClientRect(); }
+    if (!r) return;
+    const box = scroller.getBoundingClientRect();
+    const pad = 24;
+    if (r.bottom > box.bottom - pad) scroller.scrollTop += r.bottom - box.bottom + pad;
+    else if (r.top < box.top + pad) scroller.scrollTop -= box.top + pad - r.top;
   }
   if (vv) { vv.addEventListener('resize', dockToKeyboard); vv.addEventListener('scroll', dockToKeyboard); }
+  body.addEventListener('input', () => requestAnimationFrame(keepCaretVisible));
+  dockToKeyboard();
 
   const api = {
     insertTemplate(t) {
