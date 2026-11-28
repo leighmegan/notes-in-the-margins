@@ -50,11 +50,11 @@ The decrypted JSON looks like:
               <li data-checked> is a checked item.
       "createdAt", "updatedAt", "deletedAt" (null unless in Trash): ISO dates,
       "pinned", "hiddenFromOnThisDay": bool, "collectionIds": [ids],
-      "extras": { "mood", "weather", "location": strings, "words": bool },
+      "extras": { "mood", "weather", "location": strings, "cycle": number (cycle day), "words": bool },
       "schemaVersion": number } ],
   "templates": [ { "id", "name", "type", "body", "createdAt", "updatedAt" } ],
   "collections": [ { "id", "name", "icon", "pinned", "createdAt", "updatedAt" } ],
-  "settings": { "moodWords": [strings], "extrasEnabled": { name: bool } },
+  "settings": { "moodWords": [strings], "extrasEnabled": { name: bool }, "cycleStarts": [ISO dates a period started] },
   "tombstones": { entryId: ISO date it was permanently deleted }
 }
 Time-of-day labels are not stored; they are calculated from createdAt.
@@ -197,6 +197,7 @@ export async function planMerge(payload) {
       if (payload.settings) {
         const words = new Set([...(S.state.settings.moodWords || []), ...(payload.settings.moodWords || [])]);
         S.state.settings.moodWords = [...words];
+        S.state.settings.cycleStarts = [...new Set([...(S.state.settings.cycleStarts || []), ...(payload.settings.cycleStarts || [])])].sort();
         await S.saveSettings();
       }
       await db.meta.set('tombstones', { ...localTomb, ...remoteTomb });

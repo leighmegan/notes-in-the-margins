@@ -282,3 +282,4 @@ html.editing,html.editing body{overflow:hidden;height:100%;overscroll-behavior:n
 .editor-scroll{padding-bottom:2rem;overscroll-behavior:contain}
 /* nine buttons on the bottom row: share the width evenly */
 .tb{flex:0 0 11.11%}
+.extra-panel .cycle-input{min-height:34px;padding:.2rem .4rem;flex:0 0 4.5rem;min-width:0;text-align:center}

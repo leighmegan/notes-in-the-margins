@@ -466,7 +466,7 @@ function renderSearch() {
       if (searchState.type !== 'all' && e.type !== searchState.type) return false;
       if (searchState.year !== 'all' && new Date(e.createdAt).getFullYear() !== +searchState.year) return false;
       const hay = [e.title, plainText(e.body), fmtDate(e.createdAt, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }),
-        S.timeLabel(e.createdAt), ...Object.values(e.extras || {}).filter((v) => typeof v === 'string')].join(' ').toLowerCase();
+        S.timeLabel(e.createdAt), ...Object.values(e.extras || {}).filter((v) => typeof v === 'string'), e.extras?.cycle ? `cycle day ${e.extras.cycle}` : ''].join(' ').toLowerCase();
       return words.every((w) => hay.includes(w));
     }).sort(S.byNewest);
     out.innerHTML = hits.length ? `<p class="small soft">${hits.length} result${hits.length === 1 ? '' : 's'}</p><div class="list">${hits.map((e) => row(e, { q: words[0] })).join('')}</div>`
@@ -576,7 +576,7 @@ async function renderSettings() {
       <a class="menu-item" href="#/templates">${icon('template')}<span>Templates</span></a>
       <a class="menu-item" href="#/trash">${icon('trash')}<span class="grow">Trash</span><span class="small faint">${S.trashedEntries().length || ''}</span></a>
     </div>
-    <p class="small faint center">${S.liveEntries().length} entries${est ? ` · ${(est.usage / 1048576).toFixed(1)} MB` : ''} · v1.4.2</p>
+    <p class="small faint center">${S.liveEntries().length} entries${est ? ` · ${(est.usage / 1048576).toFixed(1)} MB` : ''} · v1.5.0</p>
   `);
   app.querySelector('[data-a=method]').value = method;
 
