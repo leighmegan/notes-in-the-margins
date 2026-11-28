@@ -1,6 +1,6 @@
 // Offline support: the app files are cached so the journal opens with no internet.
 // Bump VERSION whenever any app file changes so devices pick up the update.
-const VERSION = 'margins-v1.0.2';
+const VERSION = 'margins-v1.0.3';
 const FILES = [
   './', './index.html', './style.css', './config.js', './manifest.webmanifest',
   './js/app.js', './js/store.js', './js/db.js', './js/crypto.js', './js/editor.js', './js/sanitize.js',

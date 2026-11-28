@@ -166,3 +166,9 @@ details.year>summary::-webkit-details-marker{display:none}
 .cover-box{width:min(320px,85vw)}
 .ri-title .ic,.meta-line .ic{display:inline-block;vertical-align:-2px}
 .steps{margin:0;padding-left:1.2rem;display:flex;flex-direction:column;gap:.35rem}
+/* iPhone only sends taps to elements that look clickable; cursor:pointer makes the whole cover tappable. */
+.cover{cursor:pointer;touch-action:none;overscroll-behavior:contain;-webkit-user-select:none;user-select:none}
+.cover .cover-input{touch-action:manipulation;-webkit-user-select:text;user-select:text;cursor:text}
+html.covered,html.covered body{overflow:hidden;overscroll-behavior:none}
+html.covered .editor-scroll{overflow:hidden}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0}

@@ -493,7 +493,7 @@ async function renderSettings() {
       <a class="menu-item" href="#/templates">${icon('template')}<span>Templates</span></a>
       <a class="menu-item" href="#/trash">${icon('trash')}<span>Trash (${S.trashedEntries().length})</span></a>
     </div>
-    <p class="small faint center">${S.liveEntries().length} entries · ${est ? `${(est.usage / 1048576).toFixed(1)} MB used` : ''} · Storage ${persisted ? 'protected' : 'not protected yet'} · v1.0.2</p>
+    <p class="small faint center">${S.liveEntries().length} entries · ${est ? `${(est.usage / 1048576).toFixed(1)} MB used` : ''} · Storage ${persisted ? 'protected' : 'not protected yet'} · v1.0.3</p>
   `);
   app.querySelector('[data-a=method]').value = method;
 
@@ -600,10 +600,14 @@ async function showCover() {
   document.activeElement?.blur?.();
   const method = (await db.meta.get('coverMethod')) || 'any';
   if (coverEl) return;
-  coverEl = h(`<div class="cover" role="dialog" aria-label="Privacy cover"><div class="cover-box"></div></div>`);
+  coverEl = h(`<div class="cover" role="button" tabindex="0" aria-label="Privacy cover. Tap to unlock."><div class="cover-box"></div></div>`);
   document.body.appendChild(coverEl);
+  document.documentElement.classList.add('covered'); // freeze the page underneath
+  coverEl.focus({ preventScroll: true });
+  // Stop drags on the cover from scrolling the page behind it (iPhone).
+  coverEl.addEventListener('touchmove', (e) => { if (!e.target.closest('form')) e.preventDefault(); }, { passive: false });
   const box = coverEl.querySelector('.cover-box');
-  const clear = () => { coverEl?.remove(); coverEl = null; };
+  const clear = () => { coverEl?.remove(); coverEl = null; document.documentElement.classList.remove('covered'); };
   if (method === 'any') {
     const once = () => { ['pointerdown', 'keydown', 'mousemove'].forEach((ev) => window.removeEventListener(ev, once, true)); clear(); };
     setTimeout(() => ['pointerdown', 'keydown', 'mousemove'].forEach((ev) => window.addEventListener(ev, once, true)), 400);
@@ -611,6 +615,7 @@ async function showCover() {
   }
   // Face ID, PIN and passphrase: the cover stays blank; touching anywhere asks.
   let busy = false;
+  coverEl.addEventListener('keydown', (e) => { if (e.target === coverEl && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); coverEl.click(); } });
   coverEl.addEventListener('click', async (e) => {
     if (busy || e.target.closest('form')) return;
     if (method === 'faceid') {
@@ -624,7 +629,7 @@ async function showCover() {
     const pin = method === 'pin';
     box.innerHTML = `<form><input type="text" name="username" value="margins" autocomplete="username" hidden>
       <input class="input cover-input" type="password" ${pin ? 'inputmode="numeric" autocomplete="off"' : 'autocomplete="current-password" enterkeyhint="go"'}
-        placeholder="${pin ? 'PIN' : 'Passphrase'}" aria-label="${pin ? 'PIN' : 'Passphrase'}"></form>`;
+        placeholder="${pin ? 'PIN' : 'Passphrase'}" aria-label="${pin ? 'PIN' : 'Passphrase'}"><button class="sr-only" tabindex="-1">Unlock</button></form>`;
     const input = box.querySelector('.cover-input');
     input.focus(); // inside the tap, so the iPhone keyboard opens
     const check = async () => {
