@@ -38,10 +38,10 @@ export function openEditor(root, entry, { onBack, onMenu }) {
       <div class="body" contenteditable="true" spellcheck="true" aria-label="Entry text"></div>
     </div>
     <div class="dock">
-      <div class="extra-panel" hidden></div>
-      <div class="extras-bar"></div>
       <div class="toolbar">${CONFIG.toolbar.map((row) => `<div class="tb-row">${row.map((c) =>
         `<button class="tb" data-cmd="${c}" aria-label="${LABELS[c]}" title="${LABELS[c]}">${icon(c)}</button>`).join('')}</div>`).join('')}</div>
+      <div class="extra-panel" hidden></div>
+      <div class="extras-bar"></div>
     </div>
   </div>`;
 
@@ -400,6 +400,7 @@ export function openEditor(root, entry, { onBack, onMenu }) {
     const dock = $('.dock'); if (!dock) return;
     const gap = window.innerHeight - vv.height - vv.offsetTop;
     dock.style.transform = gap > 0 ? `translateY(${-gap}px)` : '';
+    dock.classList.toggle('kb', gap > 0); // keyboard open: no home-bar padding needed
   }
   if (vv) { vv.addEventListener('resize', dockToKeyboard); vv.addEventListener('scroll', dockToKeyboard); }
 

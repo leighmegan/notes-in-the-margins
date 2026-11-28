@@ -261,3 +261,16 @@ html.covered .editor-scroll{overflow:hidden}
 .mini-name{font-size:.85rem;margin-bottom:.15rem}
 .md{font-size:9.5px;padding:1px 0 4px}
 .md b{width:3px;height:3px;margin-left:-1.5px}
+/* slimmer editor dock: tighter icons, extras along the bottom */
+.toolbar{gap:0;padding:.15rem .25rem 0}
+.tb-row{gap:0;justify-content:space-between}
+.tb{width:36px;height:34px;border-radius:8px}
+.tb .ic{width:19px;height:19px}
+.extras-bar{gap:.3rem;padding:.2rem .4rem .3rem}
+.xb{min-height:26px;padding:.1rem .65rem;font-size:.78rem}
+.extra-panel{border-bottom:0;border-top:1px solid var(--border);padding:.5rem .6rem}
+.dock.kb{padding-bottom:0}
+.editor-scroll{padding-bottom:7rem}
+/* both toolbar rows share the same column width, so icons line up */
+.tb-row{justify-content:flex-start}
+.tb{flex:0 0 10%;width:auto;min-width:34px}
