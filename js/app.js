@@ -465,7 +465,7 @@ async function renderSettings() {
       <a class="menu-item" href="#/templates">${icon('template')}<span>Templates</span></a>
       <a class="menu-item" href="#/trash">${icon('trash')}<span>Trash (${S.trashedEntries().length})</span></a>
     </div>
-    <p class="small faint center">${S.liveEntries().length} entries · ${est ? `${(est.usage / 1048576).toFixed(1)} MB used` : ''} · Storage ${persisted ? 'protected' : 'not protected yet'} · v1</p>
+    <p class="small faint center">${S.liveEntries().length} entries · ${est ? `${(est.usage / 1048576).toFixed(1)} MB used` : ''} · Storage ${persisted ? 'protected' : 'not protected yet'} · v1.0.1</p>
   `);
   app.querySelector('[data-a=method]').value = method;
 
@@ -581,22 +581,36 @@ async function showCover() {
     setTimeout(() => ['pointerdown', 'keydown', 'mousemove'].forEach((ev) => window.addEventListener(ev, once, true)), 400);
     return;
   }
-  if (method === 'faceid') {
-    box.innerHTML = `<button class="btn primary">${icon('lock')} Unlock</button>`;
-    box.querySelector('button').onclick = async () => { if (await S.verifyPasskey()) clear(); };
-    return;
-  }
-  box.innerHTML = `<form class="stack"><input type="text" name="username" value="margins" autocomplete="username" hidden>
-    <input class="input" type="password" ${method === 'pin' ? 'inputmode="numeric"' : 'autocomplete="current-password"'} placeholder="${method === 'pin' ? 'PIN' : 'Passphrase'}" aria-label="${method === 'pin' ? 'PIN' : 'Passphrase'}">
-    <button class="btn primary">Unlock</button></form>`;
-  box.querySelector('form').onsubmit = async (e) => {
-    e.preventDefault();
-    const v = box.querySelector('input').value;
-    let ok = false;
-    if (method === 'pin') { const saved = await db.meta.get('coverPin'); ok = saved && (await C.hashPin(v, saved.salt)).hash === saved.hash; }
-    else ok = await S.verifyPassphrase(v);
-    if (ok) clear(); else { box.querySelector('input').value = ''; toast('That didn’t match'); }
-  };
+  // Face ID, PIN and passphrase: the cover stays blank; touching anywhere asks.
+  let busy = false;
+  coverEl.addEventListener('click', async (e) => {
+    if (busy || e.target.closest('form')) return;
+    if (method === 'faceid') {
+      busy = true;
+      const ok = await S.verifyPasskey();
+      busy = false;
+      if (ok) clear();
+      return;
+    }
+    if (box.querySelector('form')) { box.querySelector('.cover-input').focus(); return; }
+    const pin = method === 'pin';
+    box.innerHTML = `<form><input type="text" name="username" value="margins" autocomplete="username" hidden>
+      <input class="input cover-input" type="password" ${pin ? 'inputmode="numeric" autocomplete="off"' : 'autocomplete="current-password" enterkeyhint="go"'}
+        placeholder="${pin ? 'PIN' : 'Passphrase'}" aria-label="${pin ? 'PIN' : 'Passphrase'}"></form>`;
+    const input = box.querySelector('.cover-input');
+    input.focus(); // inside the tap, so the iPhone keyboard opens
+    const check = async () => {
+      const v = input.value;
+      if (pin) { const saved = await db.meta.get('coverPin'); return !!saved && (await C.hashPin(v, saved.salt)).hash === saved.hash; }
+      return S.verifyPassphrase(v);
+    };
+    // PIN unlocks as soon as the right digits are typed; passphrase on Go/Enter.
+    if (pin) input.addEventListener('input', async () => { if (input.value.length >= 4 && (await check())) clear(); });
+    box.querySelector('form').onsubmit = async (ev) => {
+      ev.preventDefault();
+      if (await check()) clear(); else { input.value = ''; toast('That didn’t match'); }
+    };
+  });
 }
 
 document.addEventListener('visibilitychange', async () => {
