@@ -23,6 +23,7 @@ export const CONFIG = {
     { start: '00:30', label: 'Late Night' },
   ],
 
+  recentCount: 10,          // cards in the dashboard's Recent row
   trashDays: 30,
   undoWindowHours: 24,
   undoMaxSteps: 300,

@@ -224,11 +224,14 @@ function pickFile(cb) {
 // ---------- dashboard ----------
 function renderDashboard() {
   const pinned = S.liveEntries().filter((e) => e.pinned).sort(S.byNewest);
+  // Recent = most recently edited, so an older entry you just reopened comes back to the front.
+  const recent = S.liveEntries().sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1)).slice(0, CONFIG.recentCount);
   shell('/', CONFIG.appName, `
     <div class="cards2">
       <button class="bigcard" data-new="journal">${icon('journal', 28)}<span>New Entry</span></button>
       <button class="bigcard" data-new="checklist">${icon('checklist', 28)}<span>New Checklist</span></button>
     </div>
+    ${recent.length ? `<h2 class="sec">Recent</h2><div class="hscroll">${recent.map(recentCard).join('')}</div>` : ''}
     ${pinned.length ? `<h2 class="sec">Pinned</h2><div class="list">${pinned.map((e) => row(e)).join('')}</div>` : ''}
   `);
   app.querySelectorAll('[data-new]').forEach((b) => (b.onclick = async () => {
@@ -236,6 +239,17 @@ function renderDashboard() {
     await S.saveEntry(e, { touch: false });
     go('/entry/' + e.id);
   }));
+}
+
+function recentCard(e) {
+  const counts = e.type === 'checklist' ? checklistCounts(e.body) : null;
+  const sub = counts ? `${counts.done}/${counts.total} done` : plainText(e.body).slice(0, 80);
+  return `<a class="rcard" href="#/entry/${e.id}">
+    <span class="rc-top">${icon(e.type === 'checklist' ? 'checklist' : 'journal', 16)}${e.pinned ? icon('pin', 13) : ''}</span>
+    <span class="rc-title">${esc(e.title || 'Untitled')}</span>
+    <span class="rc-snip small">${esc(sub)}</span>
+    <span class="rc-date small faint">${esc(fmtDate(e.updatedAt, { month: 'short', day: 'numeric' }))} · ${esc(S.timeLabel(e.createdAt))}</span>
+  </a>`;
 }
 
 // ---------- entry ----------
@@ -495,7 +509,7 @@ async function renderSettings() {
       <a class="menu-item" href="#/templates">${icon('template')}<span>Templates</span></a>
       <a class="menu-item" href="#/trash">${icon('trash')}<span>Trash (${S.trashedEntries().length})</span></a>
     </div>
-    <p class="small faint center">${S.liveEntries().length} entries · ${est ? `${(est.usage / 1048576).toFixed(1)} MB used` : ''} · Storage ${persisted ? 'protected' : 'not protected yet'} · v1.0.6</p>
+    <p class="small faint center">${S.liveEntries().length} entries · ${est ? `${(est.usage / 1048576).toFixed(1)} MB used` : ''} · Storage ${persisted ? 'protected' : 'not protected yet'} · v1.1.0</p>
   `);
   app.querySelector('[data-a=method]').value = method;
 

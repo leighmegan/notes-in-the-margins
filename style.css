@@ -173,3 +173,11 @@ html.covered,html.covered body{overflow:hidden;overscroll-behavior:none}
 html.covered .editor-scroll{overflow:hidden}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0}
 .cover-note{margin:0 0 .5rem;color:#fff;text-align:center;font-size:.9rem;text-shadow:0 1px 2px rgba(0,0,0,.4)}
+/* dashboard Recent row: cards that scroll sideways */
+.hscroll{display:flex;gap:.6rem;overflow-x:auto;scroll-snap-type:x proximity;scroll-padding-inline:1rem;padding:.1rem 1rem .4rem;margin:0 -1rem;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.hscroll::-webkit-scrollbar{display:none}
+.rcard{flex:none;width:150px;min-height:128px;display:flex;flex-direction:column;gap:.3rem;padding:.75rem;border-radius:14px;border:1px solid var(--border);background:var(--surface);color:var(--text);text-decoration:none;scroll-snap-align:start}
+.rcard:active{transform:scale(.98)}
+.rc-top{display:flex;gap:.3rem;color:var(--textFaint)}
+.rc-title{font-weight:600;line-height:1.3;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.rc-snip{color:var(--textSoft);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;flex:1}
