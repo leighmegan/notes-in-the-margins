@@ -53,6 +53,7 @@ The decrypted JSON looks like:
       "extras": { "mood", "weather", "location": strings, "words": bool },
       "schemaVersion": number } ],
   "templates": [ { "id", "name", "type", "body", "createdAt", "updatedAt" } ],
+  "collections": [ { "id", "name", "icon", "pinned", "createdAt", "updatedAt" } ],
   "settings": { "moodWords": [strings], "extrasEnabled": { name: bool } },
   "tombstones": { entryId: ISO date it was permanently deleted }
 }
@@ -67,6 +68,7 @@ async function buildPayload() {
     device: deviceName(),
     entries: [...S.state.entries.values()],
     templates: [...S.state.templates.values()],
+    collections: [...S.state.collections.values()],
     settings: S.state.settings,
     tombstones: (await db.meta.get('tombstones')) || {},
   };
@@ -145,6 +147,8 @@ export async function rollback(snapId) {
 export async function replaceAll(payload) {
   for (const id of [...S.state.entries.keys()]) { S.state.entries.delete(id); await db.del('records', id); }
   for (const id of [...S.state.templates.keys()]) { S.state.templates.delete(id); await db.del('records', id); }
+  for (const id of [...S.state.collections.keys()]) { S.state.collections.delete(id); await db.del('records', id); }
+  for (const c of payload.collections || []) await S.saveCollection(c, { touch: false });
   for (const e of payload.entries) await S.saveEntry(e, { touch: false });
   for (const t of payload.templates || []) { S.state.templates.set(t.id, t); await S.saveTemplate(t); }
   if (payload.settings) { S.state.settings = { ...S.state.settings, ...payload.settings }; await S.saveSettings(); }
@@ -185,6 +189,10 @@ export async function planMerge(payload) {
       for (const t of payload.templates || []) {
         const lt = S.state.templates.get(t.id);
         if (!lt || t.updatedAt > lt.updatedAt) { S.state.templates.set(t.id, t); await S.saveTemplate(t); }
+      }
+      for (const c of payload.collections || []) {
+        const lc = S.state.collections.get(c.id);
+        if (!lc || c.updatedAt > lc.updatedAt) await S.saveCollection(c, { touch: false });
       }
       if (payload.settings) {
         const words = new Set([...(S.state.settings.moodWords || []), ...(payload.settings.moodWords || [])]);

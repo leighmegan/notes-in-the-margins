@@ -37,22 +37,39 @@ export function makeZip(files) { // files: [{ name, data: string|Uint8Array }]
   return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: 'application/zip' });
 }
 
-export async function readZip(blob) { // returns { name: Uint8Array }
+// Reads a ZIP from its central directory, so files written by other apps work too
+// (stored or deflate-compressed, with or without data descriptors). Returns { name: Uint8Array }.
+export async function readZip(blob) {
   const buf = new Uint8Array(await blob.arrayBuffer());
-  const dv = new DataView(buf.buffer);
-  const out = {};
-  let p = 0;
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   const dec = new TextDecoder();
-  while (p + 30 <= buf.length && dv.getUint32(p, true) === 0x04034b50) {
-    const method = dv.getUint16(p + 8, true);
-    const size = dv.getUint32(p + 18, true);
-    const nameLen = dv.getUint16(p + 26, true);
-    const extraLen = dv.getUint16(p + 28, true);
-    const name = dec.decode(buf.subarray(p + 30, p + 30 + nameLen));
-    const start = p + 30 + nameLen + extraLen;
-    if (method !== 0) throw new Error('This backup was re-compressed by another program. Use the original file.');
-    out[name] = buf.subarray(start, start + size);
-    p = start + size;
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error('That file isn’t a readable zip.');
+  const count = dv.getUint16(eocd + 10, true);
+  let p = dv.getUint32(eocd + 16, true);
+  const out = {};
+  for (let n = 0; n < count; n++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) throw new Error('That zip file is damaged.');
+    const method = dv.getUint16(p + 10, true);
+    const csize = dv.getUint32(p + 20, true);
+    const nameLen = dv.getUint16(p + 28, true), extraLen = dv.getUint16(p + 30, true), commentLen = dv.getUint16(p + 32, true);
+    const localOff = dv.getUint32(p + 42, true);
+    const name = dec.decode(buf.subarray(p + 46, p + 46 + nameLen));
+    p += 46 + nameLen + extraLen + commentLen;
+    if (name.endsWith('/')) continue;
+    const lNameLen = dv.getUint16(localOff + 26, true), lExtraLen = dv.getUint16(localOff + 28, true);
+    const start = localOff + 30 + lNameLen + lExtraLen;
+    const data = buf.subarray(start, start + csize);
+    if (method === 0) out[name] = data;
+    else if (method === 8) out[name] = await inflate(data);
+    else throw new Error('That zip uses a compression this app can’t open.');
   }
   return out;
+}
+
+async function inflate(bytes) {
+  if (!('DecompressionStream' in self)) throw new Error('This browser can’t open compressed zips. Update iOS or use another browser.');
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
 }

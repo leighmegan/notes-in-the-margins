@@ -8,6 +8,7 @@ let master = null;              // AES-GCM key, only while unlocked
 export const state = {
   entries: new Map(),
   templates: new Map(),
+  collections: new Map(),   // shown in v2; imported Standard Notes tags land here now
   settings: { id: 'settings', moodWords: [], extrasEnabled: {} },
 };
 const listeners = new Set();
@@ -147,7 +148,7 @@ export async function changePassphrase(oldP, newP) {
 
 export function lock() {
   master = null;
-  state.entries.clear(); state.templates.clear();
+  state.entries.clear(); state.templates.clear(); state.collections.clear();
   state.settings = { id: 'settings', moodWords: [], extrasEnabled: {} };
   emit('lock');
 }
@@ -155,11 +156,12 @@ export function lock() {
 // ---------- load / save ----------
 async function loadAll() {
   const recs = await db.all('records');
-  state.entries.clear(); state.templates.clear();
+  state.entries.clear(); state.templates.clear(); state.collections.clear();
   for (const r of recs) {
     const obj = migrate(await C.decryptJSON(master, r));
     if (r.kind === 'entry') state.entries.set(obj.id, obj);
     else if (r.kind === 'template') state.templates.set(obj.id, obj);
+    else if (r.kind === 'collection') state.collections.set(obj.id, obj);
     else if (r.kind === 'settings') state.settings = { ...state.settings, ...obj };
   }
   await purgeTrash();
@@ -184,6 +186,14 @@ export async function saveTemplate(t) {
   state.templates.set(t.id, t);
   await persist(t);
   emit('templates');
+}
+
+export async function saveCollection(c, { touch = true } = {}) {
+  c.kind = 'collection';
+  if (touch) c.updatedAt = nowISO();
+  state.collections.set(c.id, c);
+  await persist(c);
+  emit('collections');
 }
 
 export async function deleteTemplate(id) {

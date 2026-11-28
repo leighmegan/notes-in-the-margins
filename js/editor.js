@@ -31,7 +31,7 @@ export function openEditor(root, entry, { onBack, onMenu }) {
       <button class="iconbtn" data-a="menu" aria-label="Entry options">${icon('more')}</button>
     </header>
     <div class="editor-scroll">
-      <input class="title-input" placeholder="${entry.type === 'checklist' ? 'Checklist title' : 'Title'}" value="${esc(entry.title)}" aria-label="Title">
+      <textarea class="title-input" rows="1" placeholder="${entry.type === 'checklist' ? 'Checklist title' : 'Title'}" aria-label="Title">${esc(entry.title)}</textarea>
       <div class="meta-line small soft"></div>
       <div class="reusable-row"></div>
       <div class="extras-chips"></div>
@@ -181,7 +181,7 @@ export function openEditor(root, entry, { onBack, onMenu }) {
     if (i < 0 || i >= history.steps.length) { toast(i < 0 ? 'Nothing older to undo (24-hour limit)' : 'Nothing to redo'); return; }
     history.index = i;
     const st = history.steps[i];
-    body.innerHTML = st.html; title.value = st.title;
+    body.innerHTML = st.html; title.value = st.title; fitTitle();
     entry.body = st.html; entry.title = st.title;
     S.saveEntry(entry); S.saveHistory(entry.id, history);
     placeCaretEnd();
@@ -336,7 +336,10 @@ export function openEditor(root, entry, { onBack, onMenu }) {
   });
 
   body.addEventListener('input', scheduleSave);
-  title.addEventListener('input', scheduleSave);
+  // Long titles wrap onto more lines instead of being cut off.
+  const fitTitle = () => { title.style.height = 'auto'; title.style.height = title.scrollHeight + 'px'; };
+  title.addEventListener('input', () => { title.value = title.value.replace(/\n/g, ' '); fitTitle(); scheduleSave(); });
+  requestAnimationFrame(fitTitle);
   title.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); placeCaretEnd(); } });
   body.addEventListener('keyup', () => { rememberRange(); updateToolbarState(); });
   body.addEventListener('mouseup', () => { rememberRange(); updateToolbarState(); });

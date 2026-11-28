@@ -4,6 +4,7 @@ import { db, requestPersistence } from './db.js';
 import * as S from './store.js';
 import * as B from './backup.js';
 import * as C from './crypto.js';
+import { readStandardNotes } from './snimport.js';
 import { icon } from './icons.js';
 import { openEditor, entryMenu } from './editor.js';
 import { esc, h, sheet, confirmDialog, choiceDialog, promptDialog, toast, fmtDate, plainText, nativeUI } from './ui.js';
@@ -213,9 +214,9 @@ async function afterUnlock(first = false) {
   if (first) setTimeout(() => toast('Tip: turn on Face ID in Settings'), 800);
 }
 
-function pickFile(cb) {
+function pickFile(cb, accept = `.${CONFIG.backupExtension},.zip,application/octet-stream,application/zip`) {
   const inp = document.createElement('input');
-  inp.type = 'file'; inp.accept = `.${CONFIG.backupExtension},.zip,application/octet-stream,application/zip`;
+  inp.type = 'file'; inp.accept = accept;
   inp.onchange = () => inp.files[0] && cb(inp.files[0]);
   nativeUI.expect();
   inp.click();
@@ -477,6 +478,7 @@ async function renderSettings() {
       <button class="btn wide" data-a="syncout">${icon('upload')} Sync out (to use on another device)</button>
       <button class="btn wide" data-a="syncin">${icon('download')} Sync in (merge a sync file)</button>
       <button class="btn wide" data-a="restore">${icon('restore')} Restore from backup (replace everything)</button>
+      <button class="btn wide" data-a="snimport">${icon('upload')} Import from Standard Notes</button>
       ${snaps.length ? `<details><summary class="small">Undo an import (${snaps.length} snapshot${snaps.length === 1 ? '' : 's'})</summary>
         ${snaps.map((s) => `<div class="row"><span class="small">${esc(fmtDate(s.at, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))} · before ${esc(s.reason)} · ${s.count} entries</span><div class="grow"></div><button class="btn small" data-snap="${s.id}">Roll back</button></div>`).join('')}</details>` : ''}
     </div>
@@ -509,7 +511,7 @@ async function renderSettings() {
       <a class="menu-item" href="#/templates">${icon('template')}<span>Templates</span></a>
       <a class="menu-item" href="#/trash">${icon('trash')}<span>Trash (${S.trashedEntries().length})</span></a>
     </div>
-    <p class="small faint center">${S.liveEntries().length} entries · ${est ? `${(est.usage / 1048576).toFixed(1)} MB used` : ''} · Storage ${persisted ? 'protected' : 'not protected yet'} · v1.1.0</p>
+    <p class="small faint center">${S.liveEntries().length} entries · ${est ? `${(est.usage / 1048576).toFixed(1)} MB used` : ''} · Storage ${persisted ? 'protected' : 'not protected yet'} · v1.2.0</p>
   `);
   app.querySelector('[data-a=method]').value = method;
 
@@ -518,6 +520,22 @@ async function renderSettings() {
   on('syncout', async () => { nativeUI.expect(); try { const n = await B.exportBackup('sync'); toast(`Saved ${n}. Open it on the other device with Sync in.`); renderSettings(); } catch (x) { toast(x.message); } });
   on('syncin', () => pickFile((f) => doImport(f, 'merge')));
   on('restore', () => pickFile((f) => doImport(f, 'replace')));
+  on('snimport', () => pickFile(async (f) => {
+    try {
+      const plan = await readStandardNotes(f);
+      const s = plan.summary;
+      if (!plan.entries.length) return toast(s.skippedAlready ? 'Those notes are already imported.' : 'No notes found in that file.');
+      const parts = [`${s.notes} note${s.notes === 1 ? '' : 's'}`];
+      if (s.tags) parts.push(`${s.tags} tag${s.tags === 1 ? '' : 's'} saved as collections`);
+      const extra = [s.conflicts ? `${s.conflicts} conflict cop${s.conflicts === 1 ? 'y goes' : 'ies go'} to Trash.` : '',
+        s.skippedAlready ? `${s.skippedAlready} already imported, skipped.` : '', s.skippedTrashed ? `${s.skippedTrashed} trashed in Standard Notes, skipped.` : ''].filter(Boolean).join(' ');
+      if (!(await confirmDialog('Import from Standard Notes?', `Adds ${parts.join(' and ')}, keeping their original dates. ${extra} A snapshot is saved first so you can undo this.`, { ok: 'Import' }))) return;
+      await B.takeSnapshot('Standard Notes import');
+      await plan.apply();
+      toast(`Imported ${s.notes} note${s.notes === 1 ? '' : 's'}`);
+      renderSettings();
+    } catch (x) { toast(x.message); }
+  }, '.zip,.txt,application/zip,text/plain'));
   app.querySelectorAll('[data-snap]').forEach((b) => (b.onclick = async () => {
     if (!(await confirmDialog('Roll back?', 'Your journal goes back to how it was before that import. Changes made since then are lost.', { ok: 'Roll back', danger: true }))) return;
     await B.takeSnapshot('rollback'); await B.rollback(b.dataset.snap); toast('Rolled back');
