@@ -495,7 +495,7 @@ async function renderSettings() {
       <a class="menu-item" href="#/templates">${icon('template')}<span>Templates</span></a>
       <a class="menu-item" href="#/trash">${icon('trash')}<span>Trash (${S.trashedEntries().length})</span></a>
     </div>
-    <p class="small faint center">${S.liveEntries().length} entries · ${est ? `${(est.usage / 1048576).toFixed(1)} MB used` : ''} · Storage ${persisted ? 'protected' : 'not protected yet'} · v1.0.5</p>
+    <p class="small faint center">${S.liveEntries().length} entries · ${est ? `${(est.usage / 1048576).toFixed(1)} MB used` : ''} · Storage ${persisted ? 'protected' : 'not protected yet'} · v1.0.6</p>
   `);
   app.querySelector('[data-a=method]').value = method;
 
@@ -640,7 +640,7 @@ function showCover() {
     return;
   }
   const fallback = pinSet ? 'pin' : 'passphrase';
-  let busy = false, lastTouch = 0;
+  let busy = false;
 
   function showField(kind, note = '') {
     const pin = kind === 'pin';
@@ -662,27 +662,43 @@ function showCover() {
     };
   }
 
-  function onTap(e) {
-    if (e.target.closest?.('form')) return;
-    if (e.type === 'touchend') { lastTouch = Date.now(); e.preventDefault(); }
-    else if (Date.now() - lastTouch < 800) return; // the click that follows a touch
+  const FACE_ERR = {
+    NotAllowedError: 'Face ID was cancelled or timed out.',
+    InvalidStateError: 'This device can’t find the Face ID passkey.',
+    SecurityError: 'Face ID isn’t allowed on this address.',
+    NoPasskey: 'Face ID isn’t set up on this device.',
+  };
+  function act() {
     if (busy) return;
     if (method === 'faceid') {
       busy = true;
       nativeUI.expect();
-      S.verifyPasskey(pk).then((ok) => { // Face ID starts synchronously inside this tap
+      S.verifyPasskey(pk).then((r) => { // Face ID starts synchronously inside this tap
         busy = false;
-        if (ok) clear();
-        else if (coverEl && !box.querySelector('form')) showField(fallback, 'Face ID didn’t work. Tap the blur to try again.');
+        if (r.ok) return clear();
+        if (coverEl && !box.querySelector('form')) {
+          showField(fallback, `${FACE_ERR[r.error] || `Face ID didn’t work (${r.error}).`} Tap the blur to try again.`);
+        }
       });
       return;
     }
     const field = box.querySelector('.cover-input');
     if (field) field.focus(); else showField(method);
   }
-  coverEl.addEventListener('touchend', onTap, { passive: false });
-  coverEl.addEventListener('click', onTap);
-  coverEl.addEventListener('keydown', (e) => { if (e.target === coverEl && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onTap(e); } });
+  // Prefer the click event (Safari treats it as the strongest "real tap" for Face ID). If a
+  // touch never turns into a click, act on the touch instead.
+  let touchTimer = null;
+  coverEl.addEventListener('touchend', (e) => {
+    if (e.target.closest?.('form')) return;
+    clearTimeout(touchTimer);
+    touchTimer = setTimeout(act, 450);
+  });
+  coverEl.addEventListener('click', (e) => {
+    if (e.target.closest?.('form')) return;
+    clearTimeout(touchTimer);
+    act();
+  });
+  coverEl.addEventListener('keydown', (e) => { if (e.target === coverEl && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); act(); } });
 }
 
 // Cover as early as the browser tells us we're leaving. On iPhone, window blur fires when the

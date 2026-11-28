@@ -91,16 +91,16 @@ export async function createPasskey(appName) {
   return { id: b64.from(cred.rawId), prfSalt: b64.from(prfSalt), prfEnabled: !!ext.prf?.enabled, first: ext.prf?.results?.first };
 }
 
-export async function getPasskeyPrf(credId, prfSaltB64) {
-  const assertion = await navigator.credentials.get({
-    publicKey: {
-      challenge: randomBytes(32),
-      allowCredentials: [{ type: 'public-key', id: b64.to(credId) }],
-      userVerification: 'required',
-      extensions: { prf: { eval: { first: b64.to(prfSaltB64) } } },
-      timeout: 60000,
-    },
-  });
+export async function getPasskeyPrf(credId, prfSaltB64, { prf = true } = {}) {
+  const publicKey = {
+    challenge: randomBytes(32),
+    allowCredentials: [{ type: 'public-key', id: b64.to(credId) }],
+    userVerification: 'required',
+    timeout: 60000,
+  };
+  // The cover only needs "is this you?"; skip the key request there, since some passkey apps reject it.
+  if (prf) publicKey.extensions = { prf: { eval: { first: b64.to(prfSaltB64) } } };
+  const assertion = await navigator.credentials.get({ publicKey });
   const ext = assertion.getClientExtensionResults?.() || {};
   return ext.prf?.results?.first || null;
 }

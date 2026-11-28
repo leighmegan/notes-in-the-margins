@@ -124,9 +124,11 @@ export async function removePasskey() {
 }
 
 // Face ID check only (privacy cover). Returns true when the person verified.
+// Returns { ok, error } so the cover can say why Face ID didn't work.
 export async function verifyPasskey(pk) {
-  if (!pk) return false;
-  try { await C.getPasskeyPrf(pk.id, pk.prfSalt); return true; } catch { return false; }
+  if (!pk) return { ok: false, error: 'NoPasskey' };
+  try { await C.getPasskeyPrf(pk.id, pk.prfSalt, { prf: false }); return { ok: true }; }
+  catch (e) { return { ok: false, error: e?.name || 'Error' }; }
 }
 
 export async function unlockWithPasskey(pk) {
