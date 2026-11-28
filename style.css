@@ -217,3 +217,25 @@ html.covered .editor-scroll{overflow:hidden}
 .dock{border-top:1px solid var(--border)}
 .tabbar{border-top:1px solid var(--border)}
 .banner{background:none;padding:.15rem 1rem .5rem;margin:0;color:var(--accent);font-size:.85rem}
+/* calendar: plain days, colored dots by type */
+.day{background:none;min-height:44px}
+@media (hover:hover){.day:hover{background:var(--surface2)}}
+.day.sel,.day.sel:hover{background:var(--accent);color:var(--accentText)}
+.dots{height:6px}
+.dots b,.legend b{display:inline-block;width:6px;height:6px;border-radius:50%}
+.dots b.dj,.legend b.dj{background:var(--accent)}
+.dots b.dc,.legend b.dc{background:var(--check)}
+.day.sel .dots b{box-shadow:0 0 0 1.5px var(--accentText)}
+.legend{display:flex;gap:1rem;justify-content:center;margin:.6rem 0 .2rem}
+.legend span{display:inline-flex;align-items:center;gap:.35rem}
+/* settings rows */
+.card>.btn .grow{text-align:left}
+.card>.switch .grow{flex:1}
+.input.compact{width:auto;min-height:36px;padding:.3rem .6rem;border-radius:10px}
+.card>.row{flex-wrap:nowrap}
+.card details>summary{list-style:none;font-size:.95rem}
+.card details>summary::-webkit-details-marker{display:none}
+.card details>summary::after{content:" ›";color:var(--textFaint)}
+.card details[open]>summary::after{content:" ⌄"}
+.card details .row{padding:.4rem 0 0}
+.menu-item .grow{flex:1}

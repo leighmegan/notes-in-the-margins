@@ -69,15 +69,20 @@ function shell(active, title, content) {
     </nav>
   </div>`;
   app.querySelector('[data-a=cover]').onclick = () => showCover();
-  backupBanner(app.querySelector('.banner-slot'));
+  if (active !== '/settings') backupBanner(app.querySelector('.banner-slot'));
 }
 
-async function backupBanner(slot) {
+// Kept in memory so the banner draws in the same frame as the page (no jump when it appears).
+let lastBackupAt = null;
+async function refreshBackupInfo() { lastBackupAt = await db.meta.get('lastBackupAt'); }
+S.onChange((what) => { if (what === 'unlock') refreshBackupInfo(); });
+
+function backupBanner(slot) {
   if (isIOS && !isStandalone) {
     slot.innerHTML = `<div class="banner">You’re in the Safari copy. The Home Screen app has its own separate journal. To move entries there, use Back up now here, then Restore in the Home Screen app.</div>`;
     return;
   }
-  const last = await db.meta.get('lastBackupAt');
+  const last = lastBackupAt;
   const has = S.liveEntries().length > 0;
   const days = last ? (Date.now() - Date.parse(last)) / 864e5 : Infinity;
   if (!has || days < CONFIG.backupReminderDays) return;
@@ -314,7 +319,7 @@ function renderBrowse() {
     <div class="seg">${['list', 'calendar'].map((m) => `<button class="${browseMode === m ? 'on' : ''}" data-m="${m}">${m === 'list' ? 'List' : 'Calendar'}</button>`).join('')}</div>
     <div class="chips filter">${[['all', 'All'], ['journal', 'Entries'], ['checklist', 'Checklists']].map(([k, l]) =>
       `<button class="chip pick ${browseFilter === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')}</div>`;
-  shell('/browse', 'Browse', top + (browseMode === 'list' ? listView(all) : calendarView(all)));
+  shell('/browse', 'Browse', top + (browseMode === 'list' ? listView(all) : '<div class="cal-wrap"></div>'));
   app.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => { browseMode = b.dataset.m; renderBrowse(); }));
   app.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { browseFilter = b.dataset.f; renderBrowse(); }));
   if (browseMode === 'list') {
@@ -324,12 +329,29 @@ function renderBrowse() {
       if (t) { t.closest('details')?.setAttribute('open', ''); t.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
       else toast('No entries that month');
     });
-  } else {
-    app.querySelector('[data-a=prev]').onclick = () => { calMonth.setMonth(calMonth.getMonth() - 1); calDay = null; renderBrowse(); };
-    app.querySelector('[data-a=next]').onclick = () => { calMonth.setMonth(calMonth.getMonth() + 1); calDay = null; renderBrowse(); };
-    app.querySelector('[data-a=today]').onclick = () => { calMonth = new Date(); calMonth.setDate(1); calDay = localDay(new Date()); renderBrowse(); };
-    app.querySelectorAll('[data-day]').forEach((b) => (b.onclick = () => { calDay = b.dataset.day; renderBrowse(); }));
-  }
+  } else drawCalendar(all);
+}
+
+// Month changes redraw only the calendar, not the whole screen, so nothing jumps.
+function drawCalendar(all) {
+  const wrap = app.querySelector('.cal-wrap'); if (!wrap) return;
+  wrap.innerHTML = calendarView(all);
+  const redraw = () => drawCalendar(all);
+  const shift = (n) => { calMonth.setMonth(calMonth.getMonth() + n); calDay = null; redraw(); };
+  wrap.querySelector('[data-a=prev]').onclick = () => shift(-1);
+  wrap.querySelector('[data-a=next]').onclick = () => shift(1);
+  wrap.querySelector('[data-a=today]').onclick = () => { calMonth = new Date(); calMonth.setDate(1); calDay = localDay(new Date()); redraw(); };
+  wrap.querySelectorAll('[data-day]').forEach((b) => (b.onclick = () => { calDay = calDay === b.dataset.day ? null : b.dataset.day; redraw(); }));
+  // Swipe left/right on the grid to change months.
+  const grid = wrap.querySelector('.cal-grid');
+  let x0 = null, y0 = null;
+  grid.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
+  grid.addEventListener('touchend', (e) => {
+    if (x0 == null) return;
+    const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+    x0 = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) shift(dx < 0 ? 1 : -1);
+  });
 }
 
 const localDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -346,7 +368,7 @@ function listView(all) {
     months.get(m).push(e);
   }
   const thisYear = new Date().getFullYear();
-  return `<label class="jump small soft">Jump to <input id="jump" type="month" class="input small-input"></label>` +
+  return `<label class="jump small soft">Jump to <input id="jump" type="month" class="input small-input" value="${localDay(new Date()).slice(0, 7)}"></label>` +
     [...years].map(([y, months]) => `
     <details class="year" ${y === thisYear || years.size === 1 ? 'open' : ''}><summary><span>${y}</span><span class="soft small">${[...months.values()].reduce((s, l) => s + l.length, 0)}</span></summary>
       ${[...months].map(([m, list]) => `<h3 class="month" data-ym="${y}-${String(m + 1).padStart(2, '0')}">${new Date(y, m, 1).toLocaleDateString(undefined, { month: 'long' })}</h3>
@@ -365,8 +387,10 @@ function calendarView(all) {
   for (let i = 0; i < first; i++) cells.push('<span></span>');
   for (let d = 1; d <= days; d++) {
     const k = `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-    const n = byDay.get(k)?.length || 0;
-    cells.push(`<button class="day ${k === today ? 'today' : ''} ${k === calDay ? 'sel' : ''}" data-day="${k}">${d}${n ? `<i class="dots">${'<b></b>'.repeat(Math.min(n, 3))}</i>` : ''}</button>`);
+    const list = byDay.get(k) || [];
+    // One dot per entry (up to 3): blue = entry, green = checklist.
+    const dots = list.slice(0, 3).map((e) => `<b class="${e.type === 'checklist' ? 'dc' : 'dj'}"></b>`).join('');
+    cells.push(`<button class="day ${k === today ? 'today' : ''} ${k === calDay ? 'sel' : ''}" data-day="${k}" aria-label="${d}, ${list.length} entr${list.length === 1 ? 'y' : 'ies'}">${d}<i class="dots">${dots}</i></button>`);
   }
   const sel = calDay ? (byDay.get(calDay) || []) : [];
   return `
@@ -374,6 +398,7 @@ function calendarView(all) {
       <h2>${calMonth.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</h2>
       <button class="iconbtn" data-a="next" aria-label="Next month">${icon('chevR')}</button><div class="grow"></div><button class="btn small" data-a="today">Today</button></div>
     <div class="cal-grid">${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d) => `<span class="dow small faint">${d}</span>`).join('')}${cells.join('')}</div>
+    <div class="legend small faint"><span><b class="dj"></b> Entry</span><span><b class="dc"></b> Checklist</span></div>
     ${calDay ? `<h3 class="month">${esc(fmtDate(calDay + 'T12:00:00', { weekday: 'long', month: 'long', day: 'numeric' }))}</h3>
       ${sel.length ? `<div class="list">${sel.map((e) => row(e)).join('')}</div>` : '<p class="empty soft">No entries this day.</p>'}` : ''}`;
 }
@@ -470,31 +495,31 @@ async function renderSettings() {
   const ex = S.state.settings.extrasEnabled || {};
   const canPasskey = C.passkeySupported() && (await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable?.().catch(() => false));
 
+  const pinSet = !!(await db.meta.get('coverPin'));
+  const moodWords = S.state.settings.moodWords || [];
   shell('/settings', 'Settings', `
     <h2 class="sec">Backup and sync</h2>
     <div class="card stack">
-      <p class="small soft">Last backup: ${last ? esc(fmtDate(last)) : 'never'}${lastSync ? ` · Last sync: ${esc(fmtDate(lastSync))}` : ''}</p>
-      <button class="btn wide" data-a="backup">${icon('download')} Back up now</button>
-      <button class="btn wide" data-a="syncout">${icon('upload')} Sync out (to use on another device)</button>
-      <button class="btn wide" data-a="syncin">${icon('download')} Sync in (merge a sync file)</button>
-      <button class="btn wide" data-a="restore">${icon('restore')} Restore from backup (replace everything)</button>
-      <button class="btn wide" data-a="snimport">${icon('upload')} Import from Standard Notes</button>
-      ${snaps.length ? `<details><summary class="small">Undo an import (${snaps.length} snapshot${snaps.length === 1 ? '' : 's'})</summary>
-        ${snaps.map((s) => `<div class="row"><span class="small">${esc(fmtDate(s.at, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))} · before ${esc(s.reason)} · ${s.count} entries</span><div class="grow"></div><button class="btn small" data-snap="${s.id}">Roll back</button></div>`).join('')}</details>` : ''}
+      <button class="btn wide" data-a="backup">${icon('download')}<span class="grow">Back up now</span><span class="small faint">${last ? esc(fmtDate(last, { month: 'short', day: 'numeric' })) : 'Never'}</span></button>
+      <button class="btn wide" data-a="syncout">${icon('upload')}<span class="grow">Sync out</span>${lastSync ? `<span class="small faint">${esc(fmtDate(lastSync, { month: 'short', day: 'numeric' }))}</span>` : ''}</button>
+      <button class="btn wide" data-a="syncin">${icon('download')}<span class="grow">Sync in</span></button>
+      <button class="btn wide" data-a="restore">${icon('restore')}<span class="grow">Restore backup</span></button>
+      <button class="btn wide" data-a="snimport">${icon('upload')}<span class="grow">Import from Standard Notes</span></button>
+      ${snaps.length ? `<details><summary>Undo an import</summary>
+        ${snaps.map((s) => `<div class="row"><span class="small soft grow">${esc(fmtDate(s.at, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))} · ${esc(s.reason)}</span><button class="btn small" data-snap="${s.id}">Undo</button></div>`).join('')}</details>` : ''}
     </div>
 
     <h2 class="sec">Security</h2>
     <div class="card stack">
-      ${canPasskey ? (pk ? `<div class="row"><span>Face ID ${pk.canUnlock ? 'unlocks the app' : 'is set up for the privacy cover only'}</span><div class="grow"></div><button class="btn small" data-a="rmpk">Turn off</button></div>
-        ${pk.needsFinish ? `<button class="btn primary wide" data-a="finishpk">${icon('lock')} Finish Face ID setup</button>` : ''}`
-        : `<button class="btn wide" data-a="pk">${icon('lock')} Turn on Face ID</button>`) : ''}
-      <label class="lbl">Privacy cover clears with</label>
-      <select class="input" data-a="method">
-        ${pk ? '<option value="faceid">Face ID</option>' : ''}
-        <option value="passphrase">Passphrase</option><option value="pin">PIN</option><option value="any">Any tap, mouse move or key</option>
-      </select>
-      <label class="switch"><input type="checkbox" data-a="autocover" ${autoCover ? 'checked' : ''}><span></span> Cover the app when switching away</label>
-      <button class="btn wide" data-a="pin">Set PIN for the cover</button>
+      ${canPasskey ? `<label class="switch"><input type="checkbox" data-a="facetoggle" ${pk ? 'checked' : ''}><span></span><span class="grow">Face ID</span>${pk ? `<span class="small faint">${pk.canUnlock ? 'Unlocks app' : 'Cover only'}</span>` : ''}</label>
+        ${pk?.needsFinish ? `<button class="btn primary wide" data-a="finishpk">${icon('lock')} Finish Face ID setup</button>` : ''}` : ''}
+      <div class="row"><span class="grow">Unlock cover with</span>
+        <select class="input compact" data-a="method" aria-label="Unlock cover with">
+          ${pk ? '<option value="faceid">Face ID</option>' : ''}
+          <option value="passphrase">Passphrase</option><option value="pin">PIN</option><option value="any">Any tap</option>
+        </select></div>
+      <label class="switch"><input type="checkbox" data-a="autocover" ${autoCover ? 'checked' : ''}><span></span> Cover when leaving app</label>
+      <button class="btn wide" data-a="pin">${pinSet ? 'Change cover PIN' : 'Set cover PIN'}</button>
       <button class="btn wide" data-a="chpass">Change passphrase</button>
       <button class="btn wide" data-a="lock">${icon('lock')} Lock now</button>
     </div>
@@ -502,22 +527,21 @@ async function renderSettings() {
     <h2 class="sec">Extras</h2>
     <div class="card stack">
       ${CONFIG.extras.map((k) => `<label class="switch"><input type="checkbox" data-ex="${k}" ${ex[k] !== false ? 'checked' : ''}><span></span> ${esc(CONFIG.extraLabels[k])}</label>`).join('')}
-      <label class="lbl">Mood words</label>
-      <div class="chips">${(S.state.settings.moodWords || []).map((w) => `<button class="chip" data-mw="${esc(w)}">${esc(w)} ${icon('x', 12)}</button>`).join('') || '<span class="small soft">Add words from the Mood button in any entry.</span>'}</div>
+      ${moodWords.length ? `<div class="chips"><span class="small soft">Mood words</span>${moodWords.map((w) => `<button class="chip" data-mw="${esc(w)}">${esc(w)} ${icon('x', 12)}</button>`).join('')}</div>` : ''}
     </div>
 
     <h2 class="sec">More</h2>
     <div class="card menu">
       <a class="menu-item" href="#/templates">${icon('template')}<span>Templates</span></a>
-      <a class="menu-item" href="#/trash">${icon('trash')}<span>Trash (${S.trashedEntries().length})</span></a>
+      <a class="menu-item" href="#/trash">${icon('trash')}<span class="grow">Trash</span><span class="small faint">${S.trashedEntries().length || ''}</span></a>
     </div>
-    <p class="small faint center">${S.liveEntries().length} entries · ${est ? `${(est.usage / 1048576).toFixed(1)} MB used` : ''} · Storage ${persisted ? 'protected' : 'not protected yet'} · v1.2.1</p>
+    <p class="small faint center">${S.liveEntries().length} entries${est ? ` · ${(est.usage / 1048576).toFixed(1)} MB` : ''} · v1.3.0</p>
   `);
   app.querySelector('[data-a=method]').value = method;
 
   const on = (a, fn) => app.querySelector(`[data-a=${a}]`)?.addEventListener('click', fn);
-  on('backup', async () => { nativeUI.expect(); try { const n = await B.exportBackup('backup'); toast(`Saved ${n}`); renderSettings(); } catch (x) { toast(x.message); } });
-  on('syncout', async () => { nativeUI.expect(); try { const n = await B.exportBackup('sync'); toast(`Saved ${n}. Open it on the other device with Sync in.`); renderSettings(); } catch (x) { toast(x.message); } });
+  on('backup', async () => { nativeUI.expect(); try { const n = await B.exportBackup('backup'); await refreshBackupInfo(); toast(`Saved ${n}`); renderSettings(); } catch (x) { toast(x.message); } });
+  on('syncout', async () => { nativeUI.expect(); try { const n = await B.exportBackup('sync'); await refreshBackupInfo(); toast(`Saved ${n}. Open it on the other device with Sync in.`); renderSettings(); } catch (x) { toast(x.message); } });
   on('syncin', () => pickFile((f) => doImport(f, 'merge')));
   on('restore', () => pickFile((f) => doImport(f, 'replace')));
   on('snimport', () => pickFile(async (f) => {
@@ -540,14 +564,19 @@ async function renderSettings() {
     if (!(await confirmDialog('Roll back?', 'Your journal goes back to how it was before that import. Changes made since then are lost.', { ok: 'Roll back', danger: true }))) return;
     await B.takeSnapshot('rollback'); await B.rollback(b.dataset.snap); toast('Rolled back');
   }));
-  on('pk', async () => {
+  app.querySelector('[data-a=facetoggle]')?.addEventListener('change', async (e) => {
+    if (!e.target.checked) {
+      await S.removePasskey();
+      if ((await db.meta.get('coverMethodChosen')) === 'faceid') await db.meta.set('coverMethodChosen', null);
+      await loadCoverPrefs(); return renderSettings();
+    }
     try {
       nativeUI.expect();
       const r = await S.enrollPasskey();
       await loadCoverPrefs();
-      toast(r.canUnlock ? 'Face ID is on' : r.needsFinish ? 'Almost done. Tap Finish Face ID setup.' : 'Face ID works for the cover. This device can’t unlock with it, so keep using the passphrase.');
-      renderSettings();
+      toast(r.canUnlock ? 'Face ID is on' : r.needsFinish ? 'Almost done. Tap Finish Face ID setup.' : 'Face ID is on for the cover');
     } catch (x) { toast(x.name === 'NotAllowedError' ? 'Face ID setup cancelled' : 'Couldn’t set up Face ID on this device'); }
+    renderSettings();
   });
   on('finishpk', async () => {
     try {
@@ -557,13 +586,12 @@ async function renderSettings() {
     } catch (x) { toast(x.name === 'NotAllowedError' ? 'Face ID cancelled' : 'Face ID didn’t work. Try again.'); }
     renderSettings();
   });
-  on('rmpk', async () => { await S.removePasskey(); if ((await db.meta.get('coverMethodChosen')) === 'faceid') await db.meta.set('coverMethodChosen', null); await loadCoverPrefs(); renderSettings(); });
   app.querySelector('[data-a=method]').onchange = async (e) => {
     if (e.target.value === 'pin' && !(await db.meta.get('coverPin'))) { if (!(await setPin())) { e.target.value = method; return; } }
     await db.meta.set('coverMethodChosen', e.target.value); await loadCoverPrefs(); toast('Saved');
   };
   app.querySelector('[data-a=autocover]').onchange = async (e) => { await db.meta.set('autoCover', e.target.checked); await loadCoverPrefs(); };
-  on('pin', () => setPin());
+  on('pin', async () => { if (await setPin()) renderSettings(); });
   on('chpass', async () => {
     const oldP = await promptDialog('Current passphrase', { type: 'password', ok: 'Next', autocomplete: 'current-password' }); if (!oldP) return;
     const newP = await promptDialog('New passphrase', { type: 'password', ok: 'Next', autocomplete: 'new-password' }); if (!newP) return;
