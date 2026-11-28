@@ -81,24 +81,40 @@ export async function verifyPassphrase(passphrase) {
   try { await C.unwrapMaster(kr.wrapped, kek); return true; } catch { return false; }
 }
 
+// Safari only allows Face ID while the tap that asked for it is still "fresh", so every function
+// below calls the Face ID prompt FIRST, before any other awaited work. Callers pass in passkey
+// info they loaded ahead of time (passkeyInfo) for the same reason.
 export async function passkeyInfo() { return (await db.meta.get('keyring'))?.passkey || null; }
 
+async function storePrf(pkEntry, first) {
+  const hkdfSalt = C.randomBytes(16);
+  const kek = await C.prfKey(first, hkdfSalt);
+  pkEntry.hkdfSalt = C.b64.from(hkdfSalt);
+  pkEntry.wrapped = await C.wrapMaster(master, kek);
+  pkEntry.canUnlock = true;
+  delete pkEntry.needsFinish;
+}
+
 export async function enrollPasskey() {
-  const pk = await C.createPasskey(CONFIG.appName);
-  let first = pk.first;
-  if (!first && pk.prfEnabled) first = await C.getPasskeyPrf(pk.id, pk.prfSalt);
-  const kr = await db.meta.get('keyring');
+  const pk = await C.createPasskey(CONFIG.appName); // Face ID prompt first
   const entry = { id: pk.id, prfSalt: pk.prfSalt, canUnlock: false };
-  if (first) {
-    const hkdfSalt = C.randomBytes(16);
-    const kek = await C.prfKey(first, hkdfSalt);
-    entry.hkdfSalt = C.b64.from(hkdfSalt);
-    entry.wrapped = await C.wrapMaster(master, kek);
-    entry.canUnlock = true;
-  }
+  if (pk.first) await storePrf(entry, pk.first);
+  else if (pk.prfEnabled) entry.needsFinish = true; // one more Face ID tap finishes setup
+  const kr = await db.meta.get('keyring');
   kr.passkey = entry;
   await db.meta.set('keyring', kr);
   return entry;
+}
+
+// Second step on devices that only hand over the Face ID key on sign-in, not on setup.
+export async function finishPasskey(pk) {
+  const first = await C.getPasskeyPrf(pk.id, pk.prfSalt); // Face ID prompt first
+  if (!first) { pk.needsFinish = false; }
+  else await storePrf(pk, first);
+  const kr = await db.meta.get('keyring');
+  kr.passkey = pk;
+  await db.meta.set('keyring', kr);
+  return pk;
 }
 
 export async function removePasskey() {
@@ -108,16 +124,14 @@ export async function removePasskey() {
 }
 
 // Face ID check only (privacy cover). Returns true when the person verified.
-export async function verifyPasskey() {
-  const pk = await passkeyInfo();
+export async function verifyPasskey(pk) {
   if (!pk) return false;
   try { await C.getPasskeyPrf(pk.id, pk.prfSalt); return true; } catch { return false; }
 }
 
-export async function unlockWithPasskey() {
-  const pk = await passkeyInfo();
+export async function unlockWithPasskey(pk) {
   if (!pk?.canUnlock) throw new Error('Face ID can only unlock the app after setup with the passphrase.');
-  const first = await C.getPasskeyPrf(pk.id, pk.prfSalt);
+  const first = await C.getPasskeyPrf(pk.id, pk.prfSalt); // Face ID prompt first
   if (!first) throw new Error('This device did not return a Face ID key. Use the passphrase.');
   const kek = await C.prfKey(first, C.b64.to(pk.hkdfSalt));
   master = await C.unwrapMaster(pk.wrapped, kek);

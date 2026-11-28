@@ -132,7 +132,7 @@ async function renderLock() {
     catch (x) { err.hidden = false; err.textContent = x.message; btn.disabled = false; btn.textContent = 'Unlock'; }
   };
   app.querySelector('[data-a=faceid]')?.addEventListener('click', async () => {
-    try { await S.unlockWithPasskey(); afterUnlock(); }
+    try { await S.unlockWithPasskey(pk); afterUnlock(); }
     catch (x) { err.hidden = false; err.textContent = x.message || 'Face ID didn’t work. Use the passphrase.'; }
   });
   if (!pk?.canUnlock) setTimeout(() => app.querySelector('#pp')?.focus(), 100);
@@ -468,7 +468,8 @@ async function renderSettings() {
 
     <h2 class="sec">Security</h2>
     <div class="card stack">
-      ${canPasskey ? (pk ? `<div class="row"><span>Face ID ${pk.canUnlock ? 'unlocks the app' : 'is set up for the privacy cover only'}</span><div class="grow"></div><button class="btn small" data-a="rmpk">Turn off</button></div>`
+      ${canPasskey ? (pk ? `<div class="row"><span>Face ID ${pk.canUnlock ? 'unlocks the app' : 'is set up for the privacy cover only'}</span><div class="grow"></div><button class="btn small" data-a="rmpk">Turn off</button></div>
+        ${pk.needsFinish ? `<button class="btn primary wide" data-a="finishpk">${icon('lock')} Finish Face ID setup</button>` : ''}`
         : `<button class="btn wide" data-a="pk">${icon('lock')} Turn on Face ID</button>`) : ''}
       <label class="lbl">Privacy cover clears with</label>
       <select class="input" data-a="method">
@@ -493,7 +494,7 @@ async function renderSettings() {
       <a class="menu-item" href="#/templates">${icon('template')}<span>Templates</span></a>
       <a class="menu-item" href="#/trash">${icon('trash')}<span>Trash (${S.trashedEntries().length})</span></a>
     </div>
-    <p class="small faint center">${S.liveEntries().length} entries · ${est ? `${(est.usage / 1048576).toFixed(1)} MB used` : ''} · Storage ${persisted ? 'protected' : 'not protected yet'} · v1.0.3</p>
+    <p class="small faint center">${S.liveEntries().length} entries · ${est ? `${(est.usage / 1048576).toFixed(1)} MB used` : ''} · Storage ${persisted ? 'protected' : 'not protected yet'} · v1.0.4</p>
   `);
   app.querySelector('[data-a=method]').value = method;
 
@@ -509,10 +510,17 @@ async function renderSettings() {
   on('pk', async () => {
     try {
       const r = await S.enrollPasskey();
-      if (r.canUnlock) await db.meta.set('coverMethod', 'faceid');
-      toast(r.canUnlock ? 'Face ID is on' : 'Face ID works for the cover. This device can’t unlock with it, so keep using the passphrase.');
+      await db.meta.set('coverMethod', 'faceid');
+      toast(r.canUnlock ? 'Face ID is on' : r.needsFinish ? 'Almost done. Tap Finish Face ID setup.' : 'Face ID works for the cover. This device can’t unlock with it, so keep using the passphrase.');
       renderSettings();
     } catch (x) { toast(x.name === 'NotAllowedError' ? 'Face ID setup cancelled' : 'Couldn’t set up Face ID on this device'); }
+  });
+  on('finishpk', async () => {
+    try {
+      const r = await S.finishPasskey(pk);
+      toast(r.canUnlock ? 'Face ID is on' : 'Face ID works for the cover. This device can’t unlock with it, so keep using the passphrase.');
+    } catch (x) { toast(x.name === 'NotAllowedError' ? 'Face ID cancelled' : 'Face ID didn’t work. Try again.'); }
+    renderSettings();
   });
   on('rmpk', async () => { await S.removePasskey(); if (method === 'faceid') await db.meta.set('coverMethod', 'any'); renderSettings(); });
   app.querySelector('[data-a=method]').onchange = async (e) => {
@@ -614,20 +622,16 @@ async function showCover() {
     return;
   }
   // Face ID, PIN and passphrase: the cover stays blank; touching anywhere asks.
-  let busy = false;
-  coverEl.addEventListener('keydown', (e) => { if (e.target === coverEl && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); coverEl.click(); } });
-  coverEl.addEventListener('click', async (e) => {
-    if (busy || e.target.closest('form')) return;
-    if (method === 'faceid') {
-      busy = true;
-      const ok = await S.verifyPasskey();
-      busy = false;
-      if (ok) clear();
-      return;
-    }
-    if (box.querySelector('form')) { box.querySelector('.cover-input').focus(); return; }
-    const pin = method === 'pin';
-    box.innerHTML = `<form><input type="text" name="username" value="margins" autocomplete="username" hidden>
+  // Load everything now, so the tap handler can start Face ID immediately (Safari requires it).
+  const pk = await S.passkeyInfo();
+  const pinSet = !!(await db.meta.get('coverPin'));
+  const fallback = pinSet ? 'pin' : 'passphrase';
+  const first = method === 'faceid' && !pk ? fallback : method; // Face ID chosen but no passkey: use the fallback
+  let busy = false, lastTouch = 0;
+
+  function showField(kind, note = '') {
+    const pin = kind === 'pin';
+    box.innerHTML = `<form>${note ? `<p class="cover-note">${esc(note)}</p>` : ''}<input type="text" name="username" value="margins" autocomplete="username" hidden>
       <input class="input cover-input" type="password" ${pin ? 'inputmode="numeric" autocomplete="off"' : 'autocomplete="current-password" enterkeyhint="go"'}
         placeholder="${pin ? 'PIN' : 'Passphrase'}" aria-label="${pin ? 'PIN' : 'Passphrase'}"><button class="sr-only" tabindex="-1">Unlock</button></form>`;
     const input = box.querySelector('.cover-input');
@@ -643,7 +647,28 @@ async function showCover() {
       ev.preventDefault();
       if (await check()) clear(); else { input.value = ''; toast('That didn’t match'); }
     };
-  });
+  }
+
+  function onTap(e) {
+    if (e.target.closest?.('form')) return;
+    if (e.type === 'touchend') { lastTouch = Date.now(); e.preventDefault(); }
+    else if (Date.now() - lastTouch < 800) return; // the click that follows a touch
+    if (busy) return;
+    if (first === 'faceid') {
+      busy = true;
+      S.verifyPasskey(pk).then((ok) => { // Face ID starts synchronously inside this tap
+        busy = false;
+        if (ok) clear();
+        else if (coverEl && !box.querySelector('form')) showField(fallback, 'Face ID didn’t work. Tap the blur to try again.');
+      });
+      return;
+    }
+    const field = box.querySelector('.cover-input');
+    if (field) field.focus(); else showField(first);
+  }
+  coverEl.addEventListener('touchend', onTap, { passive: false });
+  coverEl.addEventListener('click', onTap);
+  coverEl.addEventListener('keydown', (e) => { if (e.target === coverEl && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onTap(e); } });
 }
 
 document.addEventListener('visibilitychange', async () => {
