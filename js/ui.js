@@ -1,0 +1,74 @@
+// Small UI helpers: escaping, dialogs, toasts. No browser alert/confirm/prompt.
+export const esc = (s = '') => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+export function h(html) {
+  const t = document.createElement('template');
+  t.innerHTML = html.trim();
+  return t.content.firstElementChild;
+}
+
+// Generic sheet dialog. `build(body, close)` fills the body; resolves with whatever close() receives.
+export function sheet(title, build) {
+  return new Promise((resolve) => {
+    const wrap = h(`<div class="sheet-wrap" role="dialog" aria-modal="true">
+      <div class="sheet"><div class="sheet-head"><h2>${esc(title)}</h2></div><div class="sheet-body"></div></div></div>`);
+    const close = (v) => { wrap.remove(); resolve(v); };
+    wrap.addEventListener('click', (e) => { if (e.target === wrap) close(undefined); });
+    document.body.appendChild(wrap);
+    build(wrap.querySelector('.sheet-body'), close);
+    wrap.querySelector('input,button')?.focus?.();
+  });
+}
+
+export function confirmDialog(title, message, { ok = 'Confirm', cancel = 'Cancel', danger = false } = {}) {
+  return sheet(title, (body, close) => {
+    body.innerHTML = `<p class="soft">${esc(message)}</p>
+      <div class="row end"><button class="btn" data-a="c">${esc(cancel)}</button>
+      <button class="btn ${danger ? 'danger' : 'primary'}" data-a="o">${esc(ok)}</button></div>`;
+    body.querySelector('[data-a=c]').onclick = () => close(false);
+    body.querySelector('[data-a=o]').onclick = () => close(true);
+  });
+}
+
+// Three-way choice, e.g. "Remove from collection" / "Also send to Trash".
+export function choiceDialog(title, message, choices) {
+  return sheet(title, (body, close) => {
+    body.innerHTML = `<p class="soft">${esc(message)}</p><div class="stack"></div>`;
+    const st = body.querySelector('.stack');
+    choices.forEach((c) => {
+      const b = h(`<button class="btn ${c.style || ''}">${esc(c.label)}</button>`);
+      b.onclick = () => close(c.value);
+      st.appendChild(b);
+    });
+  });
+}
+
+export function promptDialog(title, { label = '', value = '', placeholder = '', type = 'text', ok = 'Save', autocomplete = 'off' } = {}) {
+  return sheet(title, (body, close) => {
+    body.innerHTML = `<form><label class="lbl">${esc(label)}</label>
+      <input class="input" type="${type}" value="${esc(value)}" placeholder="${esc(placeholder)}" autocomplete="${autocomplete}">
+      <div class="row end"><button type="button" class="btn" data-a="c">Cancel</button><button class="btn primary">${esc(ok)}</button></div></form>`;
+    const input = body.querySelector('input');
+    body.querySelector('[data-a=c]').onclick = () => close(null);
+    body.querySelector('form').onsubmit = (e) => { e.preventDefault(); close(input.value); };
+    setTimeout(() => input.focus(), 50);
+  });
+}
+
+let toastTimer;
+export function toast(msg) {
+  let t = document.querySelector('.toast');
+  if (!t) { t = h('<div class="toast" role="status"></div>'); document.body.appendChild(t); }
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+export const fmtDate = (iso, opts = { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) =>
+  new Date(iso).toLocaleDateString(undefined, opts);
+
+export function plainText(html) {
+  const d = document.createElement('div');
+  d.innerHTML = html;
+  d.querySelectorAll('li,p,h2,h3,br,blockquote').forEach((n) => n.after(' '));
+  return d.textContent.replace(/\s+/g, ' ').trim();
+}

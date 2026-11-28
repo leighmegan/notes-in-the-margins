@@ -1,0 +1,611 @@
+// App shell: routing, lock screen, dashboard, browse, calendar, search, trash, settings, privacy cover.
+import { CONFIG } from '../config.js';
+import { db, requestPersistence } from './db.js';
+import * as S from './store.js';
+import * as B from './backup.js';
+import * as C from './crypto.js';
+import { icon } from './icons.js';
+import { openEditor, entryMenu } from './editor.js';
+import { esc, h, sheet, confirmDialog, choiceDialog, promptDialog, toast, fmtDate, plainText } from './ui.js';
+
+const app = document.getElementById('app');
+let editorApi = null;
+let browseMode = 'list';
+let browseFilter = 'all';
+let calMonth = new Date(); calMonth.setDate(1);
+let calDay = null;
+let searchState = { q: '', type: 'all', year: 'all' };
+
+// ---------- theme from config ----------
+(function applyTheme() {
+  const css = (o) => Object.entries(o).map(([k, v]) => `--${k}:${v};`).join('');
+  const st = document.createElement('style');
+  st.textContent = `:root{${css(CONFIG.colors.light)}--fs-h:${CONFIG.fontSizes.heading};--fs-sh:${CONFIG.fontSizes.subheading};--fs-b:${CONFIG.fontSizes.body}}
+    @media (prefers-color-scheme: dark){:root{${css(CONFIG.colors.dark)}}}`;
+  document.head.appendChild(st);
+  document.title = CONFIG.appName;
+})();
+
+// ---------- routing ----------
+const go = (path) => { if (location.hash !== '#' + path) location.hash = path; else route(); };
+window.addEventListener('hashchange', () => route());
+
+async function route() {
+  if (!S.isUnlocked()) return renderLock();
+  if (editorApi && !location.hash.startsWith('#/entry/')) { await editorApi.flushAndLeave(); editorApi = null; }
+  const [, view, arg] = (location.hash.slice(1) || '/').split('/');
+  switch (view) {
+    case 'entry': return renderEntry(arg);
+    case 'browse': return renderBrowse();
+    case 'search': return renderSearch();
+    case 'trash': return renderTrash();
+    case 'settings': return renderSettings();
+    case 'templates': return renderTemplates();
+    default: return renderDashboard();
+  }
+}
+
+// Re-render list views when data changes (not the editor, which manages itself).
+let rerenderTimer;
+S.onChange((what) => {
+  if (what === 'lock') return;
+  if (location.hash.startsWith('#/entry/')) return;
+  clearTimeout(rerenderTimer);
+  rerenderTimer = setTimeout(() => { if (S.isUnlocked() && !location.hash.startsWith('#/entry/')) route(); }, 60);
+});
+
+// ---------- shell ----------
+function shell(active, title, content) {
+  app.innerHTML = `
+  <div class="screen">
+    <header class="topbar"><h1 class="app-title">${esc(title)}</h1><div class="grow"></div>
+      <button class="iconbtn" data-a="cover" aria-label="Privacy cover">${icon('eyeOff')}</button></header>
+    <div class="banner-slot"></div>
+    <main class="content">${content}</main>
+    <nav class="tabbar">
+      ${[['/', 'home', 'Home'], ['/browse', 'calendar', 'Browse'], ['/search', 'search', 'Search'], ['/settings', 'settings', 'Settings']]
+        .map(([p, ic, l]) => `<a href="#${p}" class="tab ${active === p ? 'on' : ''}">${icon(ic, 22)}<span>${l}</span></a>`).join('')}
+    </nav>
+  </div>`;
+  app.querySelector('[data-a=cover]').onclick = () => showCover();
+  backupBanner(app.querySelector('.banner-slot'));
+}
+
+async function backupBanner(slot) {
+  const last = await db.meta.get('lastBackupAt');
+  const has = S.liveEntries().length > 0;
+  const days = last ? (Date.now() - Date.parse(last)) / 864e5 : Infinity;
+  if (!has || days < CONFIG.backupReminderDays) return;
+  slot.innerHTML = `<a class="banner" href="#/settings">${last ? `Last backup was ${Math.floor(days)} days ago.` : 'No backup yet.'} Back up in Settings.</a>`;
+}
+
+function row(e, { q } = {}) {
+  const text = plainText(e.body);
+  let snippet = text.slice(0, 110);
+  if (q) {
+    const i = text.toLowerCase().indexOf(q.toLowerCase());
+    if (i > 40) snippet = '…' + text.slice(i - 35, i + 80);
+  }
+  const mark = (s) => (q ? esc(s).replace(new RegExp(escRe(esc(q)), 'gi'), (m) => `<mark>${m}</mark>`) : esc(s));
+  const open = e.type === 'checklist' ? checklistCounts(e.body) : null;
+  return `<a class="row-item" href="#/entry/${e.id}">
+    <span class="ri-icon">${icon(e.type === 'checklist' ? 'checklist' : 'journal', 18)}</span>
+    <span class="ri-main"><span class="ri-title">${mark(e.title || 'Untitled')}${e.pinned ? ` <span class="faint">${icon('pin', 13)}</span>` : ''}${e.reusable ? ' <span class="tag">Reusable</span>' : ''}</span>
+      <span class="ri-sub small soft">${esc(fmtDate(e.createdAt, { month: 'short', day: 'numeric', year: 'numeric' }))} · ${esc(S.timeLabel(e.createdAt))}${open ? ` · ${open.done}/${open.total} done` : ''}</span>
+      ${snippet ? `<span class="ri-snip small">${mark(snippet)}</span>` : ''}</span></a>`;
+}
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function checklistCounts(html) {
+  const d = document.createElement('div'); d.innerHTML = html;
+  const items = [...d.querySelectorAll('ul.checklist li')].filter((li) => li.textContent.trim());
+  return { total: items.length, done: items.filter((li) => li.hasAttribute('data-checked')).length };
+}
+
+// ---------- lock / setup ----------
+async function renderLock() {
+  const setUp = await S.isSetUp();
+  if (!setUp) return renderSetup();
+  const pk = await S.passkeyInfo();
+  app.innerHTML = `
+  <div class="lock">
+    <div class="lock-card">
+      <h1 class="brand">${esc(CONFIG.appName)}</h1>
+      ${pk?.canUnlock ? `<button class="btn primary wide" data-a="faceid">${icon('lock')} Unlock with Face ID</button><p class="or small soft">or</p>` : ''}
+      <form class="stack" autocomplete="on">
+        <input type="text" name="username" value="margins" autocomplete="username" hidden>
+        <label class="lbl" for="pp">Passphrase</label>
+        <input id="pp" class="input" type="password" name="password" autocomplete="current-password" required>
+        <p class="err small" hidden></p>
+        <button class="btn ${pk?.canUnlock ? '' : 'primary'} wide">Unlock</button>
+      </form>
+    </div>
+  </div>`;
+  const err = app.querySelector('.err');
+  app.querySelector('form').onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector('button'); btn.disabled = true; btn.textContent = 'Unlocking…';
+    try { await S.unlockWithPassphrase(app.querySelector('#pp').value); afterUnlock(); }
+    catch (x) { err.hidden = false; err.textContent = x.message; btn.disabled = false; btn.textContent = 'Unlock'; }
+  };
+  app.querySelector('[data-a=faceid]')?.addEventListener('click', async () => {
+    try { await S.unlockWithPasskey(); afterUnlock(); }
+    catch (x) { err.hidden = false; err.textContent = x.message || 'Face ID didn’t work. Use the passphrase.'; }
+  });
+  if (!pk?.canUnlock) setTimeout(() => app.querySelector('#pp')?.focus(), 100);
+}
+
+function renderSetup() {
+  app.innerHTML = `
+  <div class="lock">
+    <div class="lock-card">
+      <h1 class="brand">${esc(CONFIG.appName)}</h1>
+      <p class="soft">Everything stays on this device, encrypted with one passphrase. Save it in Bitwarden. If it's lost, nobody can recover your entries.</p>
+      <form class="stack" data-f="new" autocomplete="on">
+        <input type="text" name="username" value="margins" autocomplete="username" hidden>
+        <label class="lbl" for="p1">Create a passphrase</label>
+        <input id="p1" class="input" type="password" name="new-password" autocomplete="new-password" minlength="8" required>
+        <label class="lbl" for="p2">Type it again</label>
+        <input id="p2" class="input" type="password" autocomplete="new-password" required>
+        <p class="err small" hidden></p>
+        <button class="btn primary wide">Create journal</button>
+      </form>
+      <div class="divider"><span class="small soft">Already using it on another device?</span></div>
+      <button class="btn wide" data-a="restore">${icon('upload')} Restore from a backup or sync file</button>
+    </div>
+  </div>`;
+  const err = app.querySelector('.err');
+  app.querySelector('[data-f=new]').onsubmit = async (e) => {
+    e.preventDefault();
+    const a = app.querySelector('#p1').value, b = app.querySelector('#p2').value;
+    if (a !== b) { err.hidden = false; err.textContent = 'The two passphrases don’t match.'; return; }
+    if (a.length < 8) { err.hidden = false; err.textContent = 'Use at least 8 characters.'; return; }
+    await S.createJournal(a);
+    await db.meta.set('coverMethod', 'any');
+    afterUnlock(true);
+  };
+  app.querySelector('[data-a=restore]').onclick = () => pickFile(async (file) => {
+    try {
+      const res = await B.openBackup(file, askBackupPassphrase, { useCurrentKey: false });
+      await S.adoptMasterKey(res.key, res.passphrase);
+      await B.replaceAll(res.payload);
+      await db.meta.set('lastSyncAt', new Date().toISOString());
+      await db.meta.set('lastBackupAt', res.payload.exportedAt);
+      await db.meta.set('coverMethod', 'any');
+      await S.lock(); await S.unlockWithPassphrase(res.passphrase);
+      toast(`Restored ${res.payload.entries.length} entries`);
+      afterUnlock(true);
+    } catch (x) { if (x.message !== 'Import cancelled') toast(x.message); }
+  });
+}
+
+const askBackupPassphrase = () => promptDialog('Backup passphrase', { label: 'Enter the passphrase this backup was made with.', type: 'password', ok: 'Open', autocomplete: 'current-password' });
+
+async function afterUnlock(first = false) {
+  requestPersistence();
+  go('/');
+  if (first) setTimeout(() => toast('Tip: turn on Face ID in Settings'), 800);
+}
+
+function pickFile(cb) {
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = `.${CONFIG.backupExtension},.zip,application/octet-stream,application/zip`;
+  inp.onchange = () => inp.files[0] && cb(inp.files[0]);
+  inp.click();
+}
+
+// ---------- dashboard ----------
+function renderDashboard() {
+  const pinned = S.liveEntries().filter((e) => e.pinned).sort(S.byNewest);
+  shell('/', CONFIG.appName, `
+    <div class="cards2">
+      <button class="bigcard" data-new="journal">${icon('journal', 28)}<span>New Entry</span></button>
+      <button class="bigcard" data-new="checklist">${icon('checklist', 28)}<span>New Checklist</span></button>
+    </div>
+    ${pinned.length ? `<h2 class="sec">Pinned</h2><div class="list">${pinned.map((e) => row(e)).join('')}</div>` : ''}
+  `);
+  app.querySelectorAll('[data-new]').forEach((b) => (b.onclick = async () => {
+    const e = S.newEntry(b.dataset.new);
+    await S.saveEntry(e, { touch: false });
+    go('/entry/' + e.id);
+  }));
+}
+
+// ---------- entry ----------
+let editorId = null;
+function renderEntry(id) {
+  if (editorApi && editorId === id) return; // already open
+  editorId = id;
+  const entry = S.state.entries.get(id);
+  if (!entry) { toast('That entry no longer exists'); return go('/'); }
+  app.innerHTML = '';
+  editorApi = openEditor(app, entry, {
+    onBack: () => { editorApi = null; history.length > 1 ? history.back() : go('/'); },
+    onMenu: (e, api) => entryMenu(e, api, menuHandlers),
+  });
+  const coverBtn = h(`<button class="iconbtn" aria-label="Privacy cover">${icon('eyeOff')}</button>`);
+  coverBtn.onclick = () => showCover();
+  app.querySelector('.topbar .saved').after(coverBtn);
+}
+
+const menuHandlers = {
+  async pin(e, api) { e.pinned = !e.pinned; await S.saveEntry(e); api.refresh(); toast(e.pinned ? 'Pinned' : 'Unpinned'); },
+  async hideOTD(e) { e.hiddenFromOnThisDay = !e.hiddenFromOnThisDay; await S.saveEntry(e); toast(e.hiddenFromOnThisDay ? 'Hidden from On This Day' : 'Showing in On This Day'); },
+  async insertTemplate(e, api) {
+    const list = [...S.state.templates.values()].sort((a, b) => a.name.localeCompare(b.name));
+    if (!list.length) return toast('No templates yet. Use “Save as template” on any entry.');
+    const id = await sheet('Insert template', (body, close) => {
+      body.innerHTML = `<div class="menu">${list.map((t) => `<button class="menu-item" data-id="${t.id}">${icon('template')}<span>${esc(t.name)}</span></button>`).join('')}</div>`;
+      body.querySelectorAll('[data-id]').forEach((b) => (b.onclick = () => close(b.dataset.id)));
+    });
+    if (id) api.insertTemplate(S.state.templates.get(id));
+  },
+  async saveTemplate(e) {
+    const name = (await promptDialog('Save as template', { label: 'Template name', value: e.title, ok: 'Save' }))?.trim();
+    if (!name) return;
+    const d = document.createElement('div'); d.innerHTML = e.body;
+    d.querySelectorAll('li[data-checked]').forEach((li) => li.removeAttribute('data-checked'));
+    await S.saveTemplate({ id: S.uid(), kind: 'template', name, type: e.type, body: d.innerHTML, sourceEntryId: e.id, createdAt: S.nowISO() });
+    toast('Template saved');
+  },
+  async duplicate(e) {
+    const d = document.createElement('div'); d.innerHTML = e.body;
+    if (e.type === 'checklist') d.querySelectorAll('li[data-checked]').forEach((li) => li.removeAttribute('data-checked'));
+    const copy = S.newEntry(e.type, { title: e.title ? `${e.title} (copy)` : '', body: d.innerHTML, reusable: e.reusable });
+    await S.saveEntry(copy, { touch: false });
+    if (editorApi) { await editorApi.flushAndLeave(); editorApi = null; }
+    go('/entry/' + copy.id); toast('Duplicated');
+  },
+  uncheck(e, api) { api.uncheckAll(); },
+  async trash(e) {
+    await S.trashEntry(e.id);
+    editorApi = null;
+    go('/');
+    toast('Moved to Trash. Restore it from Settings → Trash.');
+  },
+};
+
+// ---------- browse ----------
+function renderBrowse() {
+  const all = S.liveEntries().filter((e) => browseFilter === 'all' || e.type === browseFilter).sort(S.byNewest);
+  const top = `
+    <div class="seg">${['list', 'calendar'].map((m) => `<button class="${browseMode === m ? 'on' : ''}" data-m="${m}">${m === 'list' ? 'List' : 'Calendar'}</button>`).join('')}</div>
+    <div class="chips filter">${[['all', 'All'], ['journal', 'Entries'], ['checklist', 'Checklists']].map(([k, l]) =>
+      `<button class="chip pick ${browseFilter === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')}</div>`;
+  shell('/browse', 'Browse', top + (browseMode === 'list' ? listView(all) : calendarView(all)));
+  app.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => { browseMode = b.dataset.m; renderBrowse(); }));
+  app.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { browseFilter = b.dataset.f; renderBrowse(); }));
+  if (browseMode === 'list') {
+    const jump = app.querySelector('#jump');
+    jump?.addEventListener('change', () => {
+      const t = app.querySelector(`[data-ym="${jump.value}"]`);
+      if (t) { t.closest('details')?.setAttribute('open', ''); t.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+      else toast('No entries that month');
+    });
+  } else {
+    app.querySelector('[data-a=prev]').onclick = () => { calMonth.setMonth(calMonth.getMonth() - 1); calDay = null; renderBrowse(); };
+    app.querySelector('[data-a=next]').onclick = () => { calMonth.setMonth(calMonth.getMonth() + 1); calDay = null; renderBrowse(); };
+    app.querySelector('[data-a=today]').onclick = () => { calMonth = new Date(); calMonth.setDate(1); calDay = localDay(new Date()); renderBrowse(); };
+    app.querySelectorAll('[data-day]').forEach((b) => (b.onclick = () => { calDay = b.dataset.day; renderBrowse(); }));
+  }
+}
+
+const localDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+function listView(all) {
+  if (!all.length) return `<p class="empty soft">No entries yet. Start one from Home.</p>`;
+  const years = new Map();
+  for (const e of all) {
+    const d = new Date(e.createdAt);
+    const y = d.getFullYear(), m = d.getMonth();
+    if (!years.has(y)) years.set(y, new Map());
+    const months = years.get(y);
+    if (!months.has(m)) months.set(m, []);
+    months.get(m).push(e);
+  }
+  const thisYear = new Date().getFullYear();
+  return `<label class="jump small soft">Jump to <input id="jump" type="month" class="input small-input"></label>` +
+    [...years].map(([y, months]) => `
+    <details class="year" ${y === thisYear || years.size === 1 ? 'open' : ''}><summary><span>${y}</span><span class="soft small">${[...months.values()].reduce((s, l) => s + l.length, 0)}</span></summary>
+      ${[...months].map(([m, list]) => `<h3 class="month" data-ym="${y}-${String(m + 1).padStart(2, '0')}">${new Date(y, m, 1).toLocaleDateString(undefined, { month: 'long' })}</h3>
+        <div class="list">${list.map((e) => row(e)).join('')}</div>`).join('')}
+    </details>`).join('');
+}
+
+function calendarView(all) {
+  const y = calMonth.getFullYear(), m = calMonth.getMonth();
+  const byDay = new Map();
+  for (const e of all) { const k = localDay(new Date(e.createdAt)); byDay.set(k, (byDay.get(k) || []).concat(e)); }
+  const first = new Date(y, m, 1).getDay();
+  const days = new Date(y, m + 1, 0).getDate();
+  const today = localDay(new Date());
+  const cells = [];
+  for (let i = 0; i < first; i++) cells.push('<span></span>');
+  for (let d = 1; d <= days; d++) {
+    const k = `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    const n = byDay.get(k)?.length || 0;
+    cells.push(`<button class="day ${k === today ? 'today' : ''} ${k === calDay ? 'sel' : ''}" data-day="${k}">${d}${n ? `<i class="dots">${'<b></b>'.repeat(Math.min(n, 3))}</i>` : ''}</button>`);
+  }
+  const sel = calDay ? (byDay.get(calDay) || []) : [];
+  return `
+    <div class="cal-head"><button class="iconbtn" data-a="prev" aria-label="Previous month">${icon('chevL')}</button>
+      <h2>${calMonth.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</h2>
+      <button class="iconbtn" data-a="next" aria-label="Next month">${icon('chevR')}</button><div class="grow"></div><button class="btn small" data-a="today">Today</button></div>
+    <div class="cal-grid">${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d) => `<span class="dow small faint">${d}</span>`).join('')}${cells.join('')}</div>
+    ${calDay ? `<h3 class="month">${esc(fmtDate(calDay + 'T12:00:00', { weekday: 'long', month: 'long', day: 'numeric' }))}</h3>
+      ${sel.length ? `<div class="list">${sel.map((e) => row(e)).join('')}</div>` : '<p class="empty soft">No entries this day.</p>'}` : ''}`;
+}
+
+// ---------- search ----------
+function renderSearch() {
+  const years = [...new Set(S.liveEntries().map((e) => new Date(e.createdAt).getFullYear()))].sort((a, b) => b - a);
+  shell('/search', 'Search', `
+    <input class="input search-input" type="search" placeholder="Search titles, text, lists, dates" value="${esc(searchState.q)}" aria-label="Search">
+    <div class="row filters">
+      <select class="input" data-s="type"><option value="all">All types</option><option value="journal">Entries</option><option value="checklist">Checklists</option></select>
+      <select class="input" data-s="year"><option value="all">All years</option>${years.map((y) => `<option>${y}</option>`).join('')}</select>
+    </div>
+    <div class="results"></div>`);
+  const inp = app.querySelector('.search-input');
+  app.querySelector('[data-s=type]').value = searchState.type;
+  app.querySelector('[data-s=year]').value = searchState.year;
+  const runSearch = () => {
+    const q = searchState.q.trim();
+    const out = app.querySelector('.results');
+    if (!q) { out.innerHTML = ''; return; }
+    const words = q.toLowerCase().split(/\s+/);
+    const hits = S.liveEntries().filter((e) => {
+      if (searchState.type !== 'all' && e.type !== searchState.type) return false;
+      if (searchState.year !== 'all' && new Date(e.createdAt).getFullYear() !== +searchState.year) return false;
+      const hay = [e.title, plainText(e.body), fmtDate(e.createdAt, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }),
+        S.timeLabel(e.createdAt), ...Object.values(e.extras || {}).filter((v) => typeof v === 'string')].join(' ').toLowerCase();
+      return words.every((w) => hay.includes(w));
+    }).sort(S.byNewest);
+    out.innerHTML = hits.length ? `<p class="small soft">${hits.length} result${hits.length === 1 ? '' : 's'}</p><div class="list">${hits.map((e) => row(e, { q: words[0] })).join('')}</div>`
+      : '<p class="empty soft">No matches.</p>';
+  };
+  let t;
+  inp.oninput = () => { searchState.q = inp.value; clearTimeout(t); t = setTimeout(runSearch, 120); };
+  app.querySelectorAll('[data-s]').forEach((s) => (s.onchange = () => { searchState[s.dataset.s] = s.value; runSearch(); }));
+  runSearch();
+  if (!searchState.q) inp.focus();
+}
+
+// ---------- trash ----------
+function renderTrash() {
+  const list = S.trashedEntries().sort((a, b) => (a.deletedAt < b.deletedAt ? 1 : -1));
+  shell('/settings', 'Trash', `
+    <a class="back-link small" href="#/settings">${icon('back', 16)} Settings</a>
+    <p class="soft small">Entries stay here for ${CONFIG.trashDays} days, then delete permanently.</p>
+    ${list.length ? `<div class="list">${list.map((e) => {
+      const left = Math.max(0, CONFIG.trashDays - Math.floor((Date.now() - Date.parse(e.deletedAt)) / 864e5));
+      return `<div class="row-item static"><span class="ri-main"><span class="ri-title">${esc(e.title || 'Untitled')}</span>
+        <span class="ri-sub small soft">${esc(fmtDate(e.createdAt))} · ${left} day${left === 1 ? '' : 's'} left</span></span>
+        <button class="btn small" data-r="${e.id}">Restore</button><button class="btn small danger" data-d="${e.id}">Delete</button></div>`;
+    }).join('')}</div>
+    <button class="btn danger wide" data-a="empty">Empty Trash</button>` : '<p class="empty soft">Trash is empty.</p>'}`);
+  app.querySelectorAll('[data-r]').forEach((b) => (b.onclick = async () => { await S.restoreEntry(b.dataset.r); toast('Restored'); }));
+  app.querySelectorAll('[data-d]').forEach((b) => (b.onclick = async () => {
+    if (await confirmDialog('Delete forever?', 'This entry will be permanently deleted. This can’t be undone.', { ok: 'Delete forever', danger: true })) await S.destroyEntry(b.dataset.d);
+  }));
+  app.querySelector('[data-a=empty]')?.addEventListener('click', async () => {
+    if (await confirmDialog('Empty Trash?', `Permanently delete ${list.length} entr${list.length === 1 ? 'y' : 'ies'}. This can’t be undone.`, { ok: 'Empty Trash', danger: true })) { await S.emptyTrash(); toast('Trash emptied'); }
+  });
+}
+
+// ---------- templates ----------
+function renderTemplates() {
+  const list = [...S.state.templates.values()].sort((a, b) => a.name.localeCompare(b.name));
+  shell('/settings', 'Templates', `
+    <a class="back-link small" href="#/settings">${icon('back', 16)} Settings</a>
+    <p class="soft small">Insert a template from the ⋯ menu inside any entry. Save one from any entry with “Save as template”.</p>
+    ${list.length ? `<div class="list">${list.map((t) => `<div class="row-item static"><span class="ri-icon">${icon('template', 18)}</span>
+      <span class="ri-main"><span class="ri-title">${esc(t.name)}</span><span class="ri-snip small">${esc(plainText(t.body).slice(0, 90))}</span></span>
+      <button class="btn small" data-rn="${t.id}">Rename</button><button class="btn small danger" data-del="${t.id}">Delete</button></div>`).join('')}</div>`
+      : '<p class="empty soft">No templates yet.</p>'}`);
+  app.querySelectorAll('[data-rn]').forEach((b) => (b.onclick = async () => {
+    const t = S.state.templates.get(b.dataset.rn);
+    const n = (await promptDialog('Rename template', { value: t.name }))?.trim();
+    if (n) { t.name = n; await S.saveTemplate(t); }
+  }));
+  app.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
+    const t = S.state.templates.get(b.dataset.del);
+    if (await confirmDialog('Delete template?', `“${t.name}” will be deleted. Entries made from it stay as they are.`, { ok: 'Delete', danger: true })) await S.deleteTemplate(t.id);
+  }));
+}
+
+// ---------- settings ----------
+async function renderSettings() {
+  const last = await db.meta.get('lastBackupAt');
+  const lastSync = await db.meta.get('lastSyncAt');
+  const pk = await S.passkeyInfo();
+  const method = (await db.meta.get('coverMethod')) || 'any';
+  const autoCover = (await db.meta.get('autoCover')) !== false;
+  const snaps = await B.listSnapshots();
+  const persisted = (await navigator.storage?.persisted?.()) || false;
+  const est = await navigator.storage?.estimate?.().catch(() => null);
+  const ex = S.state.settings.extrasEnabled || {};
+  const canPasskey = C.passkeySupported() && (await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable?.().catch(() => false));
+
+  shell('/settings', 'Settings', `
+    <h2 class="sec">Backup and sync</h2>
+    <div class="card stack">
+      <p class="small soft">Last backup: ${last ? esc(fmtDate(last)) : 'never'}${lastSync ? ` · Last sync: ${esc(fmtDate(lastSync))}` : ''}</p>
+      <button class="btn wide" data-a="backup">${icon('download')} Back up now</button>
+      <button class="btn wide" data-a="syncout">${icon('upload')} Sync out (to use on another device)</button>
+      <button class="btn wide" data-a="syncin">${icon('download')} Sync in (merge a sync file)</button>
+      <button class="btn wide" data-a="restore">${icon('restore')} Restore from backup (replace everything)</button>
+      ${snaps.length ? `<details><summary class="small">Undo an import (${snaps.length} snapshot${snaps.length === 1 ? '' : 's'})</summary>
+        ${snaps.map((s) => `<div class="row"><span class="small">${esc(fmtDate(s.at, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))} · before ${esc(s.reason)} · ${s.count} entries</span><div class="grow"></div><button class="btn small" data-snap="${s.id}">Roll back</button></div>`).join('')}</details>` : ''}
+    </div>
+
+    <h2 class="sec">Security</h2>
+    <div class="card stack">
+      ${canPasskey ? (pk ? `<div class="row"><span>Face ID ${pk.canUnlock ? 'unlocks the app' : 'is set up for the privacy cover only'}</span><div class="grow"></div><button class="btn small" data-a="rmpk">Turn off</button></div>`
+        : `<button class="btn wide" data-a="pk">${icon('lock')} Turn on Face ID</button>`) : ''}
+      <label class="lbl">Privacy cover clears with</label>
+      <select class="input" data-a="method">
+        ${pk ? '<option value="faceid">Face ID</option>' : ''}
+        <option value="passphrase">Passphrase</option><option value="pin">PIN</option><option value="any">Any tap, mouse move or key</option>
+      </select>
+      <label class="switch"><input type="checkbox" data-a="autocover" ${autoCover ? 'checked' : ''}><span></span> Cover the app when switching away</label>
+      <button class="btn wide" data-a="pin">Set PIN for the cover</button>
+      <button class="btn wide" data-a="chpass">Change passphrase</button>
+      <button class="btn wide" data-a="lock">${icon('lock')} Lock now</button>
+    </div>
+
+    <h2 class="sec">Extras</h2>
+    <div class="card stack">
+      ${CONFIG.extras.map((k) => `<label class="switch"><input type="checkbox" data-ex="${k}" ${ex[k] !== false ? 'checked' : ''}><span></span> ${esc(CONFIG.extraLabels[k])}</label>`).join('')}
+      <label class="lbl">Mood words</label>
+      <div class="chips">${(S.state.settings.moodWords || []).map((w) => `<button class="chip" data-mw="${esc(w)}">${esc(w)} ${icon('x', 12)}</button>`).join('') || '<span class="small soft">Add words from the Mood button in any entry.</span>'}</div>
+    </div>
+
+    <h2 class="sec">More</h2>
+    <div class="card menu">
+      <a class="menu-item" href="#/templates">${icon('template')}<span>Templates</span></a>
+      <a class="menu-item" href="#/trash">${icon('trash')}<span>Trash (${S.trashedEntries().length})</span></a>
+    </div>
+    <p class="small faint center">${S.liveEntries().length} entries · ${est ? `${(est.usage / 1048576).toFixed(1)} MB used` : ''} · Storage ${persisted ? 'protected' : 'not protected yet'} · v1</p>
+  `);
+  app.querySelector('[data-a=method]').value = method;
+
+  const on = (a, fn) => app.querySelector(`[data-a=${a}]`)?.addEventListener('click', fn);
+  on('backup', async () => { try { const n = await B.exportBackup('backup'); toast(`Saved ${n}`); renderSettings(); } catch (x) { toast(x.message); } });
+  on('syncout', async () => { try { const n = await B.exportBackup('sync'); toast(`Saved ${n}. Open it on the other device with Sync in.`); renderSettings(); } catch (x) { toast(x.message); } });
+  on('syncin', () => pickFile((f) => doImport(f, 'merge')));
+  on('restore', () => pickFile((f) => doImport(f, 'replace')));
+  app.querySelectorAll('[data-snap]').forEach((b) => (b.onclick = async () => {
+    if (!(await confirmDialog('Roll back?', 'Your journal goes back to how it was before that import. Changes made since then are lost.', { ok: 'Roll back', danger: true }))) return;
+    await B.takeSnapshot('rollback'); await B.rollback(b.dataset.snap); toast('Rolled back');
+  }));
+  on('pk', async () => {
+    try {
+      const r = await S.enrollPasskey();
+      if (r.canUnlock) await db.meta.set('coverMethod', 'faceid');
+      toast(r.canUnlock ? 'Face ID is on' : 'Face ID works for the cover. This device can’t unlock with it, so keep using the passphrase.');
+      renderSettings();
+    } catch (x) { toast(x.name === 'NotAllowedError' ? 'Face ID setup cancelled' : 'Couldn’t set up Face ID on this device'); }
+  });
+  on('rmpk', async () => { await S.removePasskey(); if (method === 'faceid') await db.meta.set('coverMethod', 'any'); renderSettings(); });
+  app.querySelector('[data-a=method]').onchange = async (e) => {
+    if (e.target.value === 'pin' && !(await db.meta.get('coverPin'))) { if (!(await setPin())) { e.target.value = method; return; } }
+    await db.meta.set('coverMethod', e.target.value); toast('Saved');
+  };
+  app.querySelector('[data-a=autocover]').onchange = (e) => db.meta.set('autoCover', e.target.checked);
+  on('pin', () => setPin());
+  on('chpass', async () => {
+    const oldP = await promptDialog('Current passphrase', { type: 'password', ok: 'Next', autocomplete: 'current-password' }); if (!oldP) return;
+    const newP = await promptDialog('New passphrase', { type: 'password', ok: 'Next', autocomplete: 'new-password' }); if (!newP) return;
+    if (newP.length < 8) return toast('Use at least 8 characters.');
+    const again = await promptDialog('Type the new passphrase again', { type: 'password', ok: 'Change', autocomplete: 'new-password' });
+    if (again !== newP) return toast('The two passphrases don’t match.');
+    try { await S.changePassphrase(oldP, newP); toast('Passphrase changed. Update it in Bitwarden, and make a new backup.'); } catch (x) { toast(x.message); }
+  });
+  on('lock', () => { S.lock(); route(); });
+  app.querySelectorAll('[data-ex]').forEach((c) => (c.onchange = async () => {
+    S.state.settings.extrasEnabled = { ...(S.state.settings.extrasEnabled || {}), [c.dataset.ex]: c.checked }; await S.saveSettings();
+  }));
+  app.querySelectorAll('[data-mw]').forEach((b) => (b.onclick = async () => {
+    if (!(await confirmDialog('Remove mood word?', `“${b.dataset.mw}” will be removed from the list. Entries that use it keep it.`, { ok: 'Remove' }))) return;
+    S.state.settings.moodWords = S.state.settings.moodWords.filter((w) => w !== b.dataset.mw); await S.saveSettings();
+  }));
+}
+
+async function setPin() {
+  const a = await promptDialog('Set a PIN', { label: '4 or more digits, for the privacy cover only', type: 'password', ok: 'Next' });
+  if (!a) return false;
+  if (!/^\d{4,}$/.test(a)) { toast('Use 4 or more digits.'); return false; }
+  const b = await promptDialog('Type the PIN again', { type: 'password', ok: 'Save' });
+  if (a !== b) { toast('The PINs don’t match.'); return false; }
+  await db.meta.set('coverPin', await C.hashPin(a));
+  toast('PIN saved');
+  return true;
+}
+
+async function doImport(file, mode) {
+  try {
+    const res = await B.openBackup(file, askBackupPassphrase);
+    if (mode === 'replace') {
+      const ok = await confirmDialog('Replace everything?', `This replaces all ${S.liveEntries().length} entries on this device with the ${res.payload.entries.length} in the backup. A snapshot is saved first so you can roll back.`, { ok: 'Replace', danger: true });
+      if (!ok) return;
+      await B.takeSnapshot('restore');
+      await B.replaceAll(res.payload);
+      toast(`Restored ${res.payload.entries.length} entries`);
+      return;
+    }
+    const plan = await B.planMerge(res.payload);
+    const choices = {};
+    for (let i = 0; i < plan.conflicts.length; i++) {
+      const pick = await conflictDialog(plan.conflicts[i], i + 1, plan.conflicts.length);
+      if (!pick) return toast('Sync cancelled. Nothing changed.');
+      choices[plan.conflicts[i].local.id] = pick;
+    }
+    await B.takeSnapshot('sync');
+    await plan.apply(choices);
+    const c = plan.counts;
+    toast(`Synced: ${c.added} new, ${c.updated + plan.conflicts.length} updated, ${c.removed} removed`);
+  } catch (x) { if (x.message !== 'Import cancelled') toast(x.message); }
+}
+
+function conflictDialog({ local, remote }, n, total) {
+  let showing = 'local';
+  return sheet(`Edited on both devices (${n} of ${total})`, (body, close) => {
+    const draw = () => {
+      const e = showing === 'local' ? local : remote;
+      body.innerHTML = `<p class="small soft">“${esc(local.title || 'Untitled')}” changed here and on the other device. Pick the version to save.</p>
+        <div class="seg">${[['local', 'This device'], ['remote', 'Other device']].map(([k, l]) => `<button class="${showing === k ? 'on' : ''}" data-v="${k}">${l}</button>`).join('')}</div>
+        <p class="small faint">Edited ${esc(fmtDate(e.updatedAt, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</p>
+        <div class="preview"><h3>${esc(e.title || 'Untitled')}</h3><div class="body readonly">${e.body}</div></div>
+        <div class="row end"><button class="btn" data-a="cancel">Cancel sync</button><button class="btn primary" data-a="keep">Save this version</button></div>`;
+      body.querySelectorAll('[data-v]').forEach((b) => (b.onclick = () => { showing = b.dataset.v; draw(); }));
+      body.querySelector('[data-a=cancel]').onclick = () => close(null);
+      body.querySelector('[data-a=keep]').onclick = () => close(showing);
+    };
+    draw();
+  });
+}
+
+// ---------- privacy cover ----------
+let coverEl = null;
+async function showCover() {
+  if (coverEl || !S.isUnlocked()) return;
+  document.activeElement?.blur?.();
+  const method = (await db.meta.get('coverMethod')) || 'any';
+  if (coverEl) return;
+  coverEl = h(`<div class="cover" role="dialog" aria-label="Privacy cover"><div class="cover-box"></div></div>`);
+  document.body.appendChild(coverEl);
+  const box = coverEl.querySelector('.cover-box');
+  const clear = () => { coverEl?.remove(); coverEl = null; };
+  if (method === 'any') {
+    const once = () => { ['pointerdown', 'keydown', 'mousemove'].forEach((ev) => window.removeEventListener(ev, once, true)); clear(); };
+    setTimeout(() => ['pointerdown', 'keydown', 'mousemove'].forEach((ev) => window.addEventListener(ev, once, true)), 400);
+    return;
+  }
+  if (method === 'faceid') {
+    box.innerHTML = `<button class="btn primary">${icon('lock')} Unlock</button>`;
+    box.querySelector('button').onclick = async () => { if (await S.verifyPasskey()) clear(); };
+    return;
+  }
+  box.innerHTML = `<form class="stack"><input type="text" name="username" value="margins" autocomplete="username" hidden>
+    <input class="input" type="password" ${method === 'pin' ? 'inputmode="numeric"' : 'autocomplete="current-password"'} placeholder="${method === 'pin' ? 'PIN' : 'Passphrase'}" aria-label="${method === 'pin' ? 'PIN' : 'Passphrase'}">
+    <button class="btn primary">Unlock</button></form>`;
+  box.querySelector('form').onsubmit = async (e) => {
+    e.preventDefault();
+    const v = box.querySelector('input').value;
+    let ok = false;
+    if (method === 'pin') { const saved = await db.meta.get('coverPin'); ok = saved && (await C.hashPin(v, saved.salt)).hash === saved.hash; }
+    else ok = await S.verifyPassphrase(v);
+    if (ok) clear(); else { box.querySelector('input').value = ''; toast('That didn’t match'); }
+  };
+}
+
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'hidden' || !S.isUnlocked()) return;
+  document.body.classList.add('veil'); // instant blur, before the app switcher snapshot
+  if ((await db.meta.get('autoCover')) !== false) await showCover();
+  document.body.classList.remove('veil');
+});
+
+// ---------- start ----------
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js').catch(() => {});
+route();
