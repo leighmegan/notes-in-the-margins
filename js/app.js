@@ -72,6 +72,10 @@ function shell(active, title, content) {
 }
 
 async function backupBanner(slot) {
+  if (isIOS && !isStandalone) {
+    slot.innerHTML = `<div class="banner">You’re in the Safari copy. The Home Screen app has its own separate journal. To move entries there, use Back up now here, then Restore in the Home Screen app.</div>`;
+    return;
+  }
   const last = await db.meta.get('lastBackupAt');
   const has = S.liveEntries().length > 0;
   const days = last ? (Date.now() - Date.parse(last)) / 864e5 : Infinity;
@@ -134,7 +138,31 @@ async function renderLock() {
   if (!pk?.canUnlock) setTimeout(() => app.querySelector('#pp')?.focus(), 100);
 }
 
+// iPhone keeps a Home Screen app's storage separate from Safari's, so setup happens in the Home Screen app.
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isStandalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+let setupInSafariAnyway = false;
+
+function renderInstall() {
+  app.innerHTML = `
+  <div class="lock">
+    <div class="lock-card">
+      <h1 class="brand">${esc(CONFIG.appName)}</h1>
+      <p>Add this to your Home Screen first, then set it up there.</p>
+      <ol class="steps soft">
+        <li>Tap the <b>Share</b> button in Safari.</li>
+        <li>Tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>
+        <li>Open <b>${esc(CONFIG.shortName)}</b> from your Home Screen.</li>
+      </ol>
+      <p class="small soft">The Home Screen app keeps its own storage, separate from Safari. A journal set up here in Safari won’t appear there.</p>
+      <button class="btn wide" data-a="anyway">Use it in Safari instead</button>
+    </div>
+  </div>`;
+  app.querySelector('[data-a=anyway]').onclick = () => { setupInSafariAnyway = true; renderSetup(); };
+}
+
 function renderSetup() {
+  if (isIOS && !isStandalone && !setupInSafariAnyway) return renderInstall();
   app.innerHTML = `
   <div class="lock">
     <div class="lock-card">
@@ -465,7 +493,7 @@ async function renderSettings() {
       <a class="menu-item" href="#/templates">${icon('template')}<span>Templates</span></a>
       <a class="menu-item" href="#/trash">${icon('trash')}<span>Trash (${S.trashedEntries().length})</span></a>
     </div>
-    <p class="small faint center">${S.liveEntries().length} entries · ${est ? `${(est.usage / 1048576).toFixed(1)} MB used` : ''} · Storage ${persisted ? 'protected' : 'not protected yet'} · v1.0.1</p>
+    <p class="small faint center">${S.liveEntries().length} entries · ${est ? `${(est.usage / 1048576).toFixed(1)} MB used` : ''} · Storage ${persisted ? 'protected' : 'not protected yet'} · v1.0.2</p>
   `);
   app.querySelector('[data-a=method]').value = method;
 

@@ -165,3 +165,4 @@ details.year>summary::-webkit-details-marker{display:none}
 .cover{position:fixed;inset:0;z-index:100;background:rgba(120,125,135,.55);-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);display:grid;place-items:center}
 .cover-box{width:min(320px,85vw)}
 .ri-title .ic,.meta-line .ic{display:inline-block;vertical-align:-2px}
+.steps{margin:0;padding-left:1.2rem;display:flex;flex-direction:column;gap:.35rem}
