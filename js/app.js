@@ -11,10 +11,11 @@ import { esc, h, sheet, confirmDialog, choiceDialog, promptDialog, toast, fmtDat
 
 const app = document.getElementById('app');
 let editorApi = null;
-let browseMode = 'list';
+let browseMode = 'calendar';
 let browseFilter = 'all';
 let calMonth = new Date(); calMonth.setDate(1);
 let calDay = null;
+let calView = 'month'; // 'year' shows all twelve months; tap one to zoom in
 let searchState = { q: '', type: 'all', year: 'all' };
 
 // ---------- theme from config ----------
@@ -316,7 +317,7 @@ const menuHandlers = {
 function renderBrowse() {
   const all = S.liveEntries().filter((e) => browseFilter === 'all' || e.type === browseFilter).sort(S.byNewest);
   const top = `
-    <div class="seg">${['list', 'calendar'].map((m) => `<button class="${browseMode === m ? 'on' : ''}" data-m="${m}">${m === 'list' ? 'List' : 'Calendar'}</button>`).join('')}</div>
+    <div class="seg">${['calendar', 'list'].map((m) => `<button class="${browseMode === m ? 'on' : ''}" data-m="${m}">${m === 'list' ? 'List' : 'Calendar'}</button>`).join('')}</div>
     <div class="chips filter">${[['all', 'All'], ['journal', 'Entries'], ['checklist', 'Checklists']].map(([k, l]) =>
       `<button class="chip pick ${browseFilter === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')}</div>`;
   shell('/browse', 'Browse', top + (browseMode === 'list' ? listView(all) : '<div class="cal-wrap"></div>'));
@@ -332,18 +333,31 @@ function renderBrowse() {
   } else drawCalendar(all);
 }
 
-// Month changes redraw only the calendar, not the whole screen, so nothing jumps.
-function drawCalendar(all) {
+// Changes redraw only the calendar, not the whole screen, so nothing jumps.
+function drawCalendar(all, zoom = '') {
   const wrap = app.querySelector('.cal-wrap'); if (!wrap) return;
-  wrap.innerHTML = calendarView(all);
-  const redraw = () => drawCalendar(all);
-  const shift = (n) => { calMonth.setMonth(calMonth.getMonth() + n); calDay = null; redraw(); };
+  wrap.innerHTML = calView === 'year' ? yearView(all) : calendarView(all);
+  if (zoom) { wrap.classList.remove('zoom-in', 'zoom-out'); void wrap.offsetWidth; wrap.classList.add(zoom); }
+  const redraw = (z) => drawCalendar(all, z);
+  const shift = (n) => {
+    if (calView === 'year') calMonth.setFullYear(calMonth.getFullYear() + n);
+    else { calMonth.setMonth(calMonth.getMonth() + n); calDay = null; }
+    redraw();
+  };
   wrap.querySelector('[data-a=prev]').onclick = () => shift(-1);
   wrap.querySelector('[data-a=next]').onclick = () => shift(1);
-  wrap.querySelector('[data-a=today]').onclick = () => { calMonth = new Date(); calMonth.setDate(1); calDay = localDay(new Date()); redraw(); };
+  wrap.querySelector('[data-a=today]').onclick = () => {
+    calMonth = new Date(); calMonth.setDate(1);
+    if (calView === 'month') calDay = localDay(new Date());
+    redraw();
+  };
+  wrap.querySelector('[data-a=year]')?.addEventListener('click', () => { calView = 'year'; calDay = null; redraw('zoom-out'); });
+  wrap.querySelectorAll('[data-month]').forEach((b) => (b.onclick = () => {
+    calMonth = new Date(calMonth.getFullYear(), +b.dataset.month, 1); calView = 'month'; calDay = null; redraw('zoom-in');
+  }));
   wrap.querySelectorAll('[data-day]').forEach((b) => (b.onclick = () => { calDay = calDay === b.dataset.day ? null : b.dataset.day; redraw(); }));
-  // Swipe left/right on the grid to change months.
-  const grid = wrap.querySelector('.cal-grid');
+  // Swipe left/right to change months (or years in the year view).
+  const grid = wrap.querySelector('.cal-grid, .year-grid');
   let x0 = null, y0 = null;
   grid.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
   grid.addEventListener('touchend', (e) => {
@@ -352,6 +366,32 @@ function drawCalendar(all) {
     x0 = null;
     if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) shift(dx < 0 ? 1 : -1);
   });
+}
+
+// Twelve small months. One dot under any day that has something.
+function yearView(all) {
+  const y = calMonth.getFullYear();
+  const has = new Set(all.filter((e) => new Date(e.createdAt).getFullYear() === y).map((e) => localDay(new Date(e.createdAt))));
+  const today = localDay(new Date());
+  const months = [];
+  for (let m = 0; m < 12; m++) {
+    const first = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate();
+    const cells = [];
+    for (let i = 0; i < first; i++) cells.push('<span></span>');
+    for (let d = 1; d <= days; d++) {
+      const k = `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      cells.push(`<span class="md ${k === today ? 'today' : ''}">${d}${has.has(k) ? '<b></b>' : ''}</span>`);
+    }
+    const isNow = y === new Date().getFullYear() && m === new Date().getMonth();
+    months.push(`<button class="mini ${isNow ? 'now' : ''}" data-month="${m}" aria-label="${new Date(y, m, 1).toLocaleDateString(undefined, { month: 'long' })}">
+      <span class="mini-name">${new Date(y, m, 1).toLocaleDateString(undefined, { month: 'short' })}</span>
+      <span class="mini-grid">${cells.join('')}</span></button>`);
+  }
+  return `
+    <div class="cal-head"><button class="iconbtn" data-a="prev" aria-label="Previous year">${icon('chevL')}</button>
+      <h2>${y}</h2>
+      <button class="iconbtn" data-a="next" aria-label="Next year">${icon('chevR')}</button><div class="grow"></div><button class="btn small" data-a="today">This year</button></div>
+    <div class="year-grid">${months.join('')}</div>`;
 }
 
 const localDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -394,6 +434,7 @@ function calendarView(all) {
   }
   const sel = calDay ? (byDay.get(calDay) || []) : [];
   return `
+    <button class="year-link small" data-a="year">${icon('chevL', 16)} ${calMonth.getFullYear()}</button>
     <div class="cal-head"><button class="iconbtn" data-a="prev" aria-label="Previous month">${icon('chevL')}</button>
       <h2>${calMonth.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</h2>
       <button class="iconbtn" data-a="next" aria-label="Next month">${icon('chevR')}</button><div class="grow"></div><button class="btn small" data-a="today">Today</button></div>
@@ -535,7 +576,7 @@ async function renderSettings() {
       <a class="menu-item" href="#/templates">${icon('template')}<span>Templates</span></a>
       <a class="menu-item" href="#/trash">${icon('trash')}<span class="grow">Trash</span><span class="small faint">${S.trashedEntries().length || ''}</span></a>
     </div>
-    <p class="small faint center">${S.liveEntries().length} entries${est ? ` · ${(est.usage / 1048576).toFixed(1)} MB` : ''} · v1.3.0</p>
+    <p class="small faint center">${S.liveEntries().length} entries${est ? ` · ${(est.usage / 1048576).toFixed(1)} MB` : ''} · v1.4.0</p>
   `);
   app.querySelector('[data-a=method]').value = method;
 
