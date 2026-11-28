@@ -511,7 +511,7 @@ async function renderSettings() {
       <a class="menu-item" href="#/templates">${icon('template')}<span>Templates</span></a>
       <a class="menu-item" href="#/trash">${icon('trash')}<span>Trash (${S.trashedEntries().length})</span></a>
     </div>
-    <p class="small faint center">${S.liveEntries().length} entries · ${est ? `${(est.usage / 1048576).toFixed(1)} MB used` : ''} · Storage ${persisted ? 'protected' : 'not protected yet'} · v1.2.0</p>
+    <p class="small faint center">${S.liveEntries().length} entries · ${est ? `${(est.usage / 1048576).toFixed(1)} MB used` : ''} · Storage ${persisted ? 'protected' : 'not protected yet'} · v1.2.1</p>
   `);
   app.querySelector('[data-a=method]').value = method;
 

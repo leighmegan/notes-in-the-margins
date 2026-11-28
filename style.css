@@ -181,3 +181,39 @@ html.covered .editor-scroll{overflow:hidden}
 .rc-top{display:flex;gap:.3rem;color:var(--textFaint)}
 .rc-title{font-weight:600;line-height:1.3;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .rc-snip{color:var(--textSoft);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;flex:1}
+
+/* ---------- Flatter look: fewer boxes and outlines ----------
+   Surfaces are told apart by a soft fill, not borders. Grouped settings read as one panel
+   with thin dividers, like iPhone Settings. */
+.card,.list,.bigcard,.rcard,.banner,.chip,.xb,.seg,.day,.sheet .preview{border:0}
+.input,select.input{border:0;background:var(--surface2)}
+.input:focus{outline:2px solid var(--accent);outline-offset:0}
+.btn{border:0;background:var(--surface2)}
+.btn.danger{background:transparent;box-shadow:inset 0 0 0 1px var(--danger)}
+.iconbtn:hover,.tb:hover,.menu-item:hover{background:var(--surface2)}
+
+/* settings groups: one panel, rows divided by hairlines */
+.card{padding:0;gap:0;border-radius:14px;overflow:hidden}
+.card>*{margin:0}
+.card>.btn,.card>.switch,.card>.row,.card>details,.card>.chips,.card>p,.card>.lbl,.card>select{padding:.7rem 1rem}
+.card>.btn{background:transparent;border-radius:0;justify-content:flex-start;min-height:48px;text-align:left}
+.card>.btn:hover{background:var(--surface2)}
+.card>.btn.primary{color:var(--accent);background:transparent;font-weight:600}
+.card>*+.btn,.card>*+.switch,.card>*+.row,.card>*+details,.card>.btn+.lbl,.card>.switch+.lbl{border-top:1px solid var(--border)}
+.card>.lbl{padding-bottom:.2rem}
+.card>select.input{margin:0 1rem .7rem;width:calc(100% - 2rem);padding:.55rem .8rem}
+.card>p.small{padding-bottom:.2rem}
+.card details summary{cursor:pointer}
+.card.menu{padding:0}
+.card.menu .menu-item{border-radius:0;padding:.8rem 1rem}
+.card.menu .menu-item+.menu-item{border-top:1px solid var(--border)}
+
+/* lists: rows on one soft panel */
+.list{background:var(--surface)}
+.row-item{border-top-color:var(--border)}
+.bigcard,.rcard{background:var(--surface)}
+.chip{background:var(--surface2)}
+.xb{background:var(--surface2)}
+.dock{border-top:1px solid var(--border)}
+.tabbar{border-top:1px solid var(--border)}
+.banner{background:none;padding:.15rem 1rem .5rem;margin:0;color:var(--accent);font-size:.85rem}
