@@ -81,7 +81,8 @@ export const fmtDate = (iso, opts = { weekday: 'short', month: 'short', day: 'nu
 export function plainText(html) {
   const d = document.createElement('div');
   d.innerHTML = html;
-  d.querySelectorAll('li,p,h2,h3,br,blockquote').forEach((n) => n.after(' '));
+  // Space before and after every block, so "Hiking boots" + nested "Extra socks" don't run together.
+  d.querySelectorAll('li,p,h2,h3,br,blockquote,ul,ol').forEach((n) => { n.before(' '); n.after(' '); });
   return d.textContent.replace(/\s+/g, ' ').trim();
 }
 

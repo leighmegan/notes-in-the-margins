@@ -55,6 +55,7 @@ export function openEditor(root, entry, { onBack, onMenu }) {
     // Date and time on the left (cut off with … if space runs out); word count on the right.
     $('.meta-line').innerHTML = `<span class="meta-left">${esc(fmtDate(entry.createdAt))} · ${esc(S.timeLabel(entry.createdAt))}${entry.pinned ? ` · ${icon('pin', 14)} Pinned` : ''}${locked() ? ' · Read-only' : ''}</span>${state().showWordCount !== false ? '<span class="meta-words"></span>' : ''}`;
     updateWordCount();
+    renderPlace();
     $('.reusable-row').innerHTML = entry.type === 'checklist' ? `
       <label class="switch"><input type="checkbox" ${entry.reusable ? 'checked' : ''}><span></span> Reusable checklist</label>
       ${entry.reusable ? '<button class="btn small" data-a="uncheck">Uncheck all</button>' : ''}` : '';
