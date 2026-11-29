@@ -54,7 +54,7 @@ The decrypted JSON looks like:
       "schemaVersion": number } ],
   "templates": [ { "id", "name", "type", "body", "createdAt", "updatedAt" } ],
   "collections": [ { "id", "name", "icon", "pinned", "createdAt", "updatedAt" } ],
-  "settings": { "moodWords": [strings], "extrasEnabled": { name: bool }, "showWordCount": bool },
+  "settings": { "moodWords": [strings], "extrasEnabled": { name: bool }, "showWordCount", "autoLocation", "autoWeather": bool },
   "tombstones": { entryId: ISO date it was permanently deleted }
 }
 Time-of-day labels are not stored; they are calculated from createdAt.

@@ -33,6 +33,7 @@ export function openEditor(root, entry, { onBack, onMenu }) {
     <div class="editor-scroll">
       <textarea class="title-input" rows="1" placeholder="${entry.type === 'checklist' ? 'Checklist title' : 'Title'}" aria-label="Title">${esc(entry.title)}</textarea>
       <div class="meta-line small soft"></div>
+      <button class="meta-line2 small soft" hidden aria-label="Edit location and weather"></button>
       <div class="reusable-row"></div>
       <div class="extras-chips"></div>
       <div class="body" contenteditable="true" spellcheck="true" aria-label="Entry text"></div>
@@ -74,9 +75,7 @@ export function openEditor(root, entry, { onBack, onMenu }) {
     const ex = entry.extras || {};
     const chips = [];
     if (ex.mood) chips.push(ex.mood);
-    if (ex.weather) chips.push(ex.weather);
     if (ex.cycle) chips.push(`Cycle day ${ex.cycle}`);
-    if (ex.location) chips.push(ex.location);
     $('.extras-chips').innerHTML = chips.map((c) => `<span class="chip">${esc(c)}</span>`).join('');
     $('.extras-bar').innerHTML = extrasOn().map((k) =>
       `<button class="xb ${openExtra === k ? 'on' : ''} ${ex[k] ? 'set' : ''}" data-x="${k}">${esc(CONFIG.extraLabels[k])}</button>`).join('');
@@ -104,35 +103,6 @@ export function openEditor(root, entry, { onBack, onMenu }) {
         if (!words.includes(w)) { state().moodWords = [...words, w]; await S.saveSettings(); }
         setEx('mood', w);
       };
-    }
-    if (openExtra === 'weather') {
-      p.innerHTML = `<div class="row"><input class="input" placeholder="72°F, Partly cloudy" value="${esc(ex.weather || '')}">
-        <button class="btn" data-a="get">Get current</button>${ex.weather ? '<button class="btn" data-a="clr">Clear</button>' : ''}</div>`;
-      const inp = p.querySelector('input');
-      inp.onchange = () => setEx('weather', inp.value.trim());
-      p.querySelector('[data-a=get]').onclick = async () => {
-        try {
-          const { latitude, longitude } = await geo();
-          const r = await (await fetch(CONFIG.weatherUrl(latitude, longitude))).json();
-          setEx('weather', `${Math.round(r.current.temperature_2m)}°F, ${WEATHER[r.current.weather_code] || 'Mixed'}`);
-        } catch { toast('Couldn’t get the weather. Type it in instead.'); }
-      };
-      p.querySelector('[data-a=clr]')?.addEventListener('click', () => setEx('weather', null));
-    }
-    if (openExtra === 'location') {
-      p.innerHTML = `<div class="row"><input class="input" placeholder="Jacksonville, FL" value="${esc(ex.location || '')}">
-        <button class="btn" data-a="get">Use current</button>${ex.location ? '<button class="btn" data-a="clr">Clear</button>' : ''}</div>`;
-      const inp = p.querySelector('input');
-      inp.onchange = () => setEx('location', inp.value.trim());
-      p.querySelector('[data-a=get]').onclick = async () => {
-        try {
-          const { latitude, longitude } = await geo();
-          const r = await (await fetch(CONFIG.placeUrl(latitude, longitude))).json();
-          const place = [r.city || r.locality, r.principalSubdivisionCode?.split('-')[1] || r.principalSubdivision].filter(Boolean).join(', ');
-          setEx('location', place || `${latitude.toFixed(3)}, ${longitude.toFixed(3)}`);
-        } catch { toast('Couldn’t get your location. Type it in instead.'); }
-      };
-      p.querySelector('[data-a=clr]')?.addEventListener('click', () => setEx('location', null));
     }
     if (openExtra === 'cycle') {
       // Just a number you type. Nothing is predicted or filled in for you.
@@ -185,6 +155,54 @@ export function openEditor(root, entry, { onBack, onMenu }) {
     await S.saveEntry(entry);
     $('.saved').textContent = 'Saved';
     updateWordCount();
+    renderPlace();
+  }
+
+  // Location and weather: a plain line under the date, filled in automatically for new entries.
+  function renderPlace() {
+    const ex = entry.extras || {};
+    const el = $('.meta-line2');
+    const text = [ex.location, ex.weather].filter(Boolean).join(' · ');
+    el.hidden = !text;
+    el.textContent = text;
+  }
+  $('.meta-line2').onclick = () => editPlace();
+  async function editPlace() {
+    const ex = entry.extras || (entry.extras = {});
+    const res = await sheet('Location and weather', (b, close) => {
+      b.innerHTML = `<form class="stack"><label class="lbl">Location</label><input class="input" name="loc" placeholder="Jacksonville, FL" value="${esc(ex.location || '')}">
+        <label class="lbl">Weather</label><input class="input" name="wx" placeholder="72°F, Partly cloudy" value="${esc(ex.weather || '')}">
+        <div class="row end"><button type="button" class="btn" data-a="c">Cancel</button><button class="btn primary">Save</button></div></form>`;
+      b.querySelector('[data-a=c]').onclick = () => close(null);
+      b.querySelector('form').onsubmit = (e) => { e.preventDefault(); close({ loc: b.querySelector('[name=loc]').value.trim(), wx: b.querySelector('[name=wx]').value.trim() }); };
+    });
+    if (!res) return;
+    if (res.loc) ex.location = res.loc; else delete ex.location;
+    if (res.wx) ex.weather = res.wx; else delete ex.weather;
+    ex.placeEdited = true;
+    renderPlace(); save(true);
+  }
+  async function autoPlace() {
+    const set = state();
+    const wantLoc = set.autoLocation !== false, wantWx = set.autoWeather !== false;
+    const ex = entry.extras || (entry.extras = {});
+    const fresh = Date.now() - Date.parse(entry.createdAt) < 5 * 60000 && !entry.sourceId;
+    if (!fresh || ex.placeEdited || (!wantLoc || ex.location) && (!wantWx || ex.weather)) return;
+    try {
+      const { latitude, longitude } = await geo();
+      const jobs = [];
+      if (wantLoc && !ex.location) jobs.push(fetch(CONFIG.placeUrl(latitude, longitude)).then((r) => r.json()).then((r) => {
+        const place = [r.city || r.locality, r.principalSubdivisionCode?.split('-')[1] || r.principalSubdivision].filter(Boolean).join(', ');
+        if (place) ex.location = place;
+      }).catch(() => {}));
+      if (wantWx && !ex.weather) jobs.push(fetch(CONFIG.weatherUrl(latitude, longitude)).then((r) => r.json()).then((r) => {
+        ex.weather = `${Math.round(r.current.temperature_2m)}°F, ${WEATHER[r.current.weather_code] || 'Mixed'}`;
+      }).catch(() => {}));
+      await Promise.all(jobs);
+      if (!body.isConnected) return;
+      renderPlace();
+      if (ex.location || ex.weather) S.saveEntry(entry, { touch: false });
+    } catch { /* no permission or offline: leave it blank */ }
   }
 
   function pushHistory() {
@@ -409,7 +427,9 @@ export function openEditor(root, entry, { onBack, onMenu }) {
     if (vv) { vv.removeEventListener('resize', dockToKeyboard); vv.removeEventListener('scroll', dockToKeyboard); }
     document.documentElement.classList.remove('editing');
     // An untouched blank entry is not worth keeping.
-    if (!entry.title.trim() && !plainText(entry.body) && !Object.keys(entry.extras || {}).length) {
+    // Location and weather are filled in automatically, so they don't count as something you wrote.
+    const yours = Object.keys(entry.extras || {}).filter((k) => !['location', 'weather', 'placeEdited'].includes(k));
+    if (!entry.title.trim() && !plainText(entry.body) && !yours.length) {
       await S.destroyEntry(entry.id);
     }
   }
@@ -464,6 +484,7 @@ export function openEditor(root, entry, { onBack, onMenu }) {
   });
 
   renderMeta(); renderExtras();
+  autoPlace();
   if (!entry.title && !plainText(entry.body)) title.focus();
   return api;
 }

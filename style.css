@@ -287,3 +287,6 @@ html.editing,html.editing body{overflow:hidden;height:100%;overscroll-behavior:n
 .meta-line{flex-wrap:nowrap;gap:.75rem}
 .meta-left{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .meta-words{flex:none;white-space:nowrap;color:var(--textFaint)}
+/* location · weather line under the date, styled like the date line */
+.meta-line2{display:block;width:100%;border:0;background:none;padding:0;margin:-.3rem 0 .5rem;text-align:left;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:inherit;font-size:.85rem;color:var(--textSoft)}
+.meta-line2[hidden]{display:none}
