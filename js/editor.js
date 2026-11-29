@@ -369,6 +369,11 @@ export function openEditor(root, entry, { onBack, onMenu }) {
     b.addEventListener('click', () => run(b.dataset.cmd));
   });
 
+  // Toolbar shows only while you're typing in the entry text (not the title, not while reading).
+  const edEl = root.querySelector('.editor');
+  let hideTimer;
+  body.addEventListener('focus', () => { clearTimeout(hideTimer); edEl.classList.add('typing'); });
+  body.addEventListener('blur', () => { hideTimer = setTimeout(() => { if (document.activeElement !== body) edEl.classList.remove('typing'); }, 150); });
   body.addEventListener('input', scheduleSave);
   // Long titles wrap onto more lines instead of being cut off.
   const fitTitle = () => { title.style.height = 'auto'; title.style.height = title.scrollHeight + 'px'; };

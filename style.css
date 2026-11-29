@@ -308,3 +308,5 @@ html.editing,html.editing body{overflow:hidden;height:100%;overscroll-behavior:n
 .meta-extras[hidden]{display:none}
 .mx{border:0;background:none;padding:.1rem 0;font:inherit;font-size:.85rem;color:var(--textFaint);cursor:pointer}
 .mx.set{color:var(--textSoft)}
+/* toolbar only while typing in the entry text */
+.editor:not(.typing) .dock{display:none}
