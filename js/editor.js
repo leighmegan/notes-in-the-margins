@@ -72,7 +72,8 @@ export function openEditor(root, entry, { onBack, onMenu }) {
   // Mood and cycle day: a quiet line under location/weather. "+ Mood" until set, then the value.
   function renderExtras() {
     const ex = entry.extras || {};
-    const on = extrasOn();
+    // Checklists are practical lists, so they skip mood and cycle day.
+    const on = entry.type === 'checklist' ? [] : extrasOn();
     const parts = [];
     if (on.includes('mood')) parts.push(`<button class="mx ${ex.mood ? 'set' : ''}" data-x="mood">${ex.mood ? esc(ex.mood) : '+ Mood'}</button>`);
     if (on.includes('cycle')) parts.push(`<button class="mx ${ex.cycle ? 'set' : ''}" data-x="cycle">${ex.cycle ? `Cycle day ${ex.cycle}` : '+ Cycle day'}</button>`);
