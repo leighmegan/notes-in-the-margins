@@ -85,19 +85,21 @@ S.onChange((what) => { if (what === 'unlock') { refreshBackupInfo(); addStarterT
 
 // Two starter templates, added once. Delete them in Settings → Templates if they don't fit.
 async function addStarterTemplates() {
-  if (!S.state.settings.brainDumpTemplate) {
-    // Based on Muchelle B's overwhelm brain dump (the workbook that goes with her video).
-    S.state.settings.brainDumpTemplate = true;
+  // v2.2.1 added a Brain dump template that wasn't the right one: take it back out once.
+  if (S.state.settings.brainDumpTemplate && !S.state.settings.brainDumpRemoved) {
+    for (const t of [...S.state.templates.values()]) if (t.name === 'Brain dump' && t.body.startsWith('<h3>What needs to be done?</h3>')) await S.deleteTemplate(t.id);
+    S.state.settings.brainDumpRemoved = true;
     await S.saveSettings();
-    await S.saveTemplate({ id: S.uid(), kind: 'template', name: 'Brain dump', type: 'journal', createdAt: S.nowISO(),
-      body: '<h3>What needs to be done?</h3><p>Get ALL of it out:</p><ul class="checklist"><li><br></li></ul>'
-        + '<h3>Does it really need to be done?</h3><ul><li><br></li></ul>'
-        + '<h3>Does it really need to be done by me?</h3><ul><li><br></li></ul>'
-        + '<h3>Does it really need to be done today?</h3><ul><li><br></li></ul>'
-        + '<h3>Asking for help</h3><p>How can I make what’s left easier by asking for help?</p><p><br></p>'
-        + '<h3>Removing distractions</h3><p>How can I set things up so I can really focus?</p><p><br></p>'
-        + '<h3>Downgrade</h3><p>Can any of these take less work than I think?</p><p><br></p>'
-        + '<h3>Time block</h3><p>Mandatory times first, then priorities one by one:</p><ul class="checklist"><li><br></li></ul>' });
+  }
+  // Mood review: a quick check-in for when you feel off and can't tell why.
+  if (!S.state.settings.moodReviewTemplate) {
+    S.state.settings.moodReviewTemplate = true;
+    await S.saveSettings();
+    await S.saveTemplate({ id: S.uid(), kind: 'template', name: 'Mood review', type: 'journal', createdAt: S.nowISO(),
+      body: '<p>Meals: </p><p>Water: </p><p>Sleep: </p>'
+        + '<h3>Done today</h3><ul><li><br></li></ul>'
+        + '<h3>Irritating me</h3><ul><li><br></li></ul>'
+        + '<h3>Good today</h3><ul><li><br></li></ul>' });
   }
   if (S.state.settings.starterTemplates) return;
   S.state.settings.starterTemplates = true;
@@ -606,7 +608,7 @@ function renderCollection(id) {
     </div>
     ${list.length ? `<div class="list">${list.map((e) => row(e)).join('')}</div>` : '<p class="empty soft">Nothing here yet. New entries made here are added automatically.</p>'}`);
   app.querySelectorAll('[data-new]').forEach((b) => (b.onclick = async () => {
-    const e = S.newEntry(b.dataset.new, { collectionIds: [id] });
+    const e = S.newEntry(b.dataset.new, { collectionIds: [id], title: c.startTitle ? c.name : '' });
     await S.saveEntry(e, { touch: false });
     go('/entry/' + e.id);
   }));
@@ -639,14 +641,16 @@ function renderCollection(id) {
 
 // Name + icon + color. Resolves { name, icon, color } or null.
 function editCollection(c = {}) {
-  let pickIcon = c.icon || 'folder', pickColor = c.color || CONFIG.collectionColors[0];
+  let pickIcon = c.icon || 'folder', pickColor = c.color || CONFIG.collectionColors[0], startTitle = !!c.startTitle;
   return sheet(c.id ? 'Edit collection' : 'New collection', (body, close) => {
     const draw = (name) => {
       body.innerHTML = `<form class="stack"><input class="input" name="n" placeholder="Name" value="${esc(name)}" aria-label="Collection name" maxlength="60">
         <div class="icongrid">${CONFIG.collectionIcons.map((ic) => `<button type="button" class="ig ${ic === pickIcon ? 'on' : ''}" data-ic="${ic}" aria-label="${ic}" style="color:${esc(pickColor)}">${icon(ic, 22)}</button>`).join('')}</div>
+        <label class="switch"><input type="checkbox" name="st" ${startTitle ? 'checked' : ''}><span></span> New entries here start with this name as the title</label>
         <div class="swatches">${CONFIG.collectionColors.map((col) => `<button type="button" class="sw ${col === pickColor ? 'on' : ''}" data-col="${col}" aria-label="Color ${col}" style="background:${col}"></button>`).join('')}</div>
         <div class="row end"><button type="button" class="btn" data-a="c">Cancel</button><button class="btn primary">${c.id ? 'Save' : 'Create'}</button></div></form>`;
       const inp = body.querySelector('[name=n]');
+      body.querySelector('[name=st]').onchange = (e) => { startTitle = e.target.checked; };
       body.querySelectorAll('[data-ic]').forEach((b) => (b.onclick = () => { pickIcon = b.dataset.ic; draw(inp.value); }));
       body.querySelectorAll('[data-col]').forEach((b) => (b.onclick = () => { pickColor = b.dataset.col; draw(inp.value); }));
       body.querySelector('[data-a=c]').onclick = () => close(null);
@@ -654,7 +658,7 @@ function editCollection(c = {}) {
         e.preventDefault();
         const n = inp.value.trim();
         if (!n) { inp.focus(); return toast('Give the collection a name'); }
-        close({ name: n, icon: pickIcon, color: pickColor });
+        close({ name: n, icon: pickIcon, color: pickColor, startTitle });
       };
     };
     draw(c.name || '');
@@ -896,7 +900,7 @@ async function renderSettings() {
       <a class="menu-item" href="#/trash">${icon('trash')}<span class="grow">Trash</span><span class="small faint">${S.trashedEntries().length || ''}</span></a>
       <button class="menu-item" data-a="share">${icon('share')}<span class="grow">Share this app</span></button>
     </div>
-    <p class="small faint center">${S.liveEntries().length} entries${est ? ` · ${(est.usage / 1048576).toFixed(1)} MB` : ''} · v2.2.1</p>
+    <p class="small faint center">${S.liveEntries().length} entries${est ? ` · ${(est.usage / 1048576).toFixed(1)} MB` : ''} · v2.3.0</p>
   `);
   app.querySelector('[data-a=method]').value = method;
 
