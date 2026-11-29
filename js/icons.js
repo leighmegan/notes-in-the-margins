@@ -34,6 +34,7 @@ const P = {
   template: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16M9 9v11"/>',
   upload: '<path d="M12 16V4M7 9l5-5 5 5M5 20h14"/>',
   download: '<path d="M12 4v12M7 11l5 5 5-5M5 20h14"/>',
+  share: '<path d="M12 15V3M8 7l4-4 4 4M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1"/>',
   lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   restore: '<path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4"/>',
   x: '<path d="M6 6l12 12M18 6L6 18"/>',

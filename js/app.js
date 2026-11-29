@@ -582,14 +582,24 @@ async function renderSettings() {
     <div class="card menu">
       <a class="menu-item" href="#/templates">${icon('template')}<span>Templates</span></a>
       <a class="menu-item" href="#/trash">${icon('trash')}<span class="grow">Trash</span><span class="small faint">${S.trashedEntries().length || ''}</span></a>
+      <button class="menu-item" data-a="share">${icon('share')}<span class="grow">Share this app</span></button>
     </div>
-    <p class="small faint center">${S.liveEntries().length} entries${est ? ` · ${(est.usage / 1048576).toFixed(1)} MB` : ''} · v1.8.0</p>
+    <p class="small faint center">${S.liveEntries().length} entries${est ? ` · ${(est.usage / 1048576).toFixed(1)} MB` : ''} · v1.8.1</p>
   `);
   app.querySelector('[data-a=method]').value = method;
 
   const on = (a, fn) => app.querySelector(`[data-a=${a}]`)?.addEventListener('click', fn);
   on('backup', async () => { nativeUI.expect(); try { const n = await B.exportBackup('backup'); await refreshBackupInfo(); toast(`Saved ${n}`); renderSettings(); } catch (x) { toast(x.message); } });
   on('syncout', async () => { nativeUI.expect(); try { const n = await B.exportBackup('sync'); await refreshBackupInfo(); toast(`Saved ${n}. Open it on the other device with Sync in.`); renderSettings(); } catch (x) { toast(x.message); } });
+  on('share', async () => {
+    // Shares only the link. Whoever opens it gets their own empty, separate journal.
+    const url = location.origin + location.pathname;
+    nativeUI.expect();
+    try {
+      if (navigator.share) await navigator.share({ title: CONFIG.appName, text: 'A private journal that keeps everything on your own device.', url });
+      else { await navigator.clipboard.writeText(url); toast('Link copied'); }
+    } catch (x) { if (x.name !== 'AbortError') { try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch { toast(url); } } }
+  });
   on('syncin', () => pickFile((f) => doImport(f, 'merge')));
   on('restore', () => pickFile((f) => doImport(f, 'replace')));
   on('snimport', () => pickFile(async (f) => {
