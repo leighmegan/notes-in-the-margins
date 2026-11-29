@@ -134,37 +134,43 @@ export function openEditor(root, entry, { onBack, onMenu }) {
       p.querySelector('[data-a=clr]')?.addEventListener('click', () => setEx('location', null));
     }
     if (openExtra === 'cycle') {
-      // Period starts are kept in settings, so the next entries can suggest today's cycle day.
+      // Type the day. Day 1 also marks a period start, so later entries can suggest the right day.
       const day = (iso) => { const d = new Date(iso); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5; };
       const entryDay = day(entry.createdAt);
-      const starts = (state().cycleStarts || []).filter((st) => day(st) <= entryDay).sort();
+      const d0 = new Date(entry.createdAt);
+      const entryISO = `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, '0')}-${String(d0.getDate()).padStart(2, '0')}T12:00:00`;
+      const starts = (state().cycleStarts || []).filter((st) => day(st) <= entryDay && day(st) !== entryDay).sort();
       const last = starts[starts.length - 1];
       const suggested = last ? entryDay - day(last) + 1 : null;
       const showSuggest = suggested && suggested <= CONFIG.cycleSuggestMaxDays && suggested !== ex.cycle;
       p.innerHTML = `<div class="row">
-          <button class="btn small" data-a="minus" aria-label="One day less">−</button>
-          <input class="input cycle-input" type="number" inputmode="numeric" min="1" max="99" placeholder="Day" value="${ex.cycle || ''}" aria-label="Cycle day">
-          <button class="btn small" data-a="plus" aria-label="One day more">+</button>
+          <input class="input cycle-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" placeholder="Day" value="${ex.cycle || ''}" aria-label="Cycle day">
           ${showSuggest ? `<button class="btn small" data-a="suggest">Day ${suggested}</button>` : ''}
           ${ex.cycle ? '<button class="btn small" data-a="clr">Clear</button>' : ''}
-        </div>
-        <div class="row"><button class="btn small" data-a="start">Period started today</button>
-          ${last ? `<span class="small faint">Last start ${esc(fmtDate(last, { month: 'short', day: 'numeric' }))}</span>` : ''}</div>`;
+        </div>`;
       const inp = p.querySelector('input');
-      const setDay = (n) => setEx('cycle', n > 0 ? Math.min(99, Math.round(n)) : null);
-      inp.onchange = () => setDay(+inp.value);
-      p.querySelector('[data-a=minus]').onclick = () => setDay((ex.cycle || suggested || 2) - 1);
-      p.querySelector('[data-a=plus]').onclick = () => setDay((ex.cycle || suggested || 0) + 1);
+      const setDay = async (n) => {
+        n = n > 0 ? Math.min(99, Math.round(n)) : null;
+        const others = (state().cycleStarts || []).filter((st) => day(st) !== entryDay);
+        const next = n === 1 ? [...others, entryISO].sort() : others;
+        if (next.length !== (state().cycleStarts || []).length || n === 1) { state().cycleStarts = next; await S.saveSettings(); }
+        setEx('cycle', n);
+      };
+      // Save as you type; redraw only when you're done so the keyboard stays open.
+      let t;
+      inp.oninput = () => {
+        inp.value = inp.value.replace(/\D/g, '').slice(0, 2);
+        clearTimeout(t);
+        t = setTimeout(() => {
+          const n = +inp.value || null;
+          ex.cycle = n || undefined; if (!n) delete ex.cycle;
+          save(true);
+        }, 400);
+      };
+      inp.onchange = () => { clearTimeout(t); setDay(+inp.value); };
+      inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } };
       p.querySelector('[data-a=suggest]')?.addEventListener('click', () => setDay(suggested));
       p.querySelector('[data-a=clr]')?.addEventListener('click', () => setDay(0));
-      p.querySelector('[data-a=start]').onclick = async () => {
-        const d = new Date(entry.createdAt);
-        const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T12:00:00`;
-        const keep = (state().cycleStarts || []).filter((st) => day(st) !== entryDay);
-        state().cycleStarts = [...keep, iso].sort();
-        await S.saveSettings();
-        setDay(1);
-      };
     }
     if (openExtra === 'words') {
       p.innerHTML = `<div class="row"><span>${wordCount()} words</span><div class="grow"></div>
