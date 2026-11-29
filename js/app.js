@@ -85,6 +85,20 @@ S.onChange((what) => { if (what === 'unlock') { refreshBackupInfo(); addStarterT
 
 // Two starter templates, added once. Delete them in Settings → Templates if they don't fit.
 async function addStarterTemplates() {
+  if (!S.state.settings.brainDumpTemplate) {
+    // Based on Muchelle B's overwhelm brain dump (the workbook that goes with her video).
+    S.state.settings.brainDumpTemplate = true;
+    await S.saveSettings();
+    await S.saveTemplate({ id: S.uid(), kind: 'template', name: 'Brain dump', type: 'journal', createdAt: S.nowISO(),
+      body: '<h3>What needs to be done?</h3><p>Get ALL of it out:</p><ul class="checklist"><li><br></li></ul>'
+        + '<h3>Does it really need to be done?</h3><ul><li><br></li></ul>'
+        + '<h3>Does it really need to be done by me?</h3><ul><li><br></li></ul>'
+        + '<h3>Does it really need to be done today?</h3><ul><li><br></li></ul>'
+        + '<h3>Asking for help</h3><p>How can I make what’s left easier by asking for help?</p><p><br></p>'
+        + '<h3>Removing distractions</h3><p>How can I set things up so I can really focus?</p><p><br></p>'
+        + '<h3>Downgrade</h3><p>Can any of these take less work than I think?</p><p><br></p>'
+        + '<h3>Time block</h3><p>Mandatory times first, then priorities one by one:</p><ul class="checklist"><li><br></li></ul>' });
+  }
   if (S.state.settings.starterTemplates) return;
   S.state.settings.starterTemplates = true;
   await S.saveSettings();
@@ -882,7 +896,7 @@ async function renderSettings() {
       <a class="menu-item" href="#/trash">${icon('trash')}<span class="grow">Trash</span><span class="small faint">${S.trashedEntries().length || ''}</span></a>
       <button class="menu-item" data-a="share">${icon('share')}<span class="grow">Share this app</span></button>
     </div>
-    <p class="small faint center">${S.liveEntries().length} entries${est ? ` · ${(est.usage / 1048576).toFixed(1)} MB` : ''} · v2.2.0</p>
+    <p class="small faint center">${S.liveEntries().length} entries${est ? ` · ${(est.usage / 1048576).toFixed(1)} MB` : ''} · v2.2.1</p>
   `);
   app.querySelector('[data-a=method]').value = method;
 
