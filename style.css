@@ -283,3 +283,7 @@ html.editing,html.editing body{overflow:hidden;height:100%;overscroll-behavior:n
 /* nine buttons on the bottom row: share the width evenly */
 .tb{flex:0 0 11.11%}
 .extra-panel .cycle-input{min-height:34px;padding:.2rem .4rem;flex:0 0 5rem;min-width:0;text-align:center}
+/* entry meta line: date/time shrinks with …, word count always fits on the right */
+.meta-line{flex-wrap:nowrap;gap:.75rem}
+.meta-left{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta-words{flex:none;white-space:nowrap;color:var(--textFaint)}

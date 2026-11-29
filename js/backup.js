@@ -50,11 +50,11 @@ The decrypted JSON looks like:
               <li data-checked> is a checked item.
       "createdAt", "updatedAt", "deletedAt" (null unless in Trash): ISO dates,
       "pinned", "hiddenFromOnThisDay": bool, "collectionIds": [ids],
-      "extras": { "mood", "weather", "location": strings, "cycle": number (cycle day), "words": bool },
+      "extras": { "mood", "weather", "location": strings, "cycle": number (cycle day) },
       "schemaVersion": number } ],
   "templates": [ { "id", "name", "type", "body", "createdAt", "updatedAt" } ],
   "collections": [ { "id", "name", "icon", "pinned", "createdAt", "updatedAt" } ],
-  "settings": { "moodWords": [strings], "extrasEnabled": { name: bool } },
+  "settings": { "moodWords": [strings], "extrasEnabled": { name: bool }, "showWordCount": bool },
   "tombstones": { entryId: ISO date it was permanently deleted }
 }
 Time-of-day labels are not stored; they are calculated from createdAt.

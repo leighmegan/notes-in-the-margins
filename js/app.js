@@ -567,6 +567,7 @@ async function renderSettings() {
 
     <h2 class="sec">Extras</h2>
     <div class="card stack">
+      <label class="switch"><input type="checkbox" data-a="wordcount" ${S.state.settings.showWordCount !== false ? 'checked' : ''}><span></span> Word count</label>
       ${CONFIG.extras.map((k) => `<label class="switch"><input type="checkbox" data-ex="${k}" ${ex[k] !== false ? 'checked' : ''}><span></span> ${esc(CONFIG.extraLabels[k])}</label>`).join('')}
       ${moodWords.length ? `<div class="chips"><span class="small soft">Mood words</span>${moodWords.map((w) => `<button class="chip" data-mw="${esc(w)}">${esc(w)} ${icon('x', 12)}</button>`).join('')}</div>` : ''}
     </div>
@@ -576,7 +577,7 @@ async function renderSettings() {
       <a class="menu-item" href="#/templates">${icon('template')}<span>Templates</span></a>
       <a class="menu-item" href="#/trash">${icon('trash')}<span class="grow">Trash</span><span class="small faint">${S.trashedEntries().length || ''}</span></a>
     </div>
-    <p class="small faint center">${S.liveEntries().length} entries${est ? ` · ${(est.usage / 1048576).toFixed(1)} MB` : ''} · v1.5.2</p>
+    <p class="small faint center">${S.liveEntries().length} entries${est ? ` · ${(est.usage / 1048576).toFixed(1)} MB` : ''} · v1.6.0</p>
   `);
   app.querySelector('[data-a=method]').value = method;
 
@@ -642,6 +643,7 @@ async function renderSettings() {
     try { await S.changePassphrase(oldP, newP); toast('Passphrase changed. Update it in Bitwarden, and make a new backup.'); } catch (x) { toast(x.message); }
   });
   on('lock', () => { S.lock(); route(); });
+  app.querySelector('[data-a=wordcount]').onchange = async (e) => { S.state.settings.showWordCount = e.target.checked; await S.saveSettings(); };
   app.querySelectorAll('[data-ex]').forEach((c) => (c.onchange = async () => {
     S.state.settings.extrasEnabled = { ...(S.state.settings.extrasEnabled || {}), [c.dataset.ex]: c.checked }; await S.saveSettings();
   }));

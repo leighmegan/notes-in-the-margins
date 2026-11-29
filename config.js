@@ -36,8 +36,8 @@ export const CONFIG = {
   pbkdf2Iterations: 600000,
 
   // Extras shown in the bar under the toolbar. Remove a key to hide it everywhere.
-  extras: ['mood', 'cycle', 'weather', 'location', 'words'],
-  extraLabels: { mood: 'Mood', cycle: 'Cycle day', weather: 'Weather', location: 'Location', words: 'Word count' },
+  extras: ['mood', 'cycle', 'weather', 'location'],
+  extraLabels: { mood: 'Mood', cycle: 'Cycle day', weather: 'Weather', location: 'Location' },
 
   // Free services used by extras (no account needed).
   weatherUrl: (lat, lon) =>

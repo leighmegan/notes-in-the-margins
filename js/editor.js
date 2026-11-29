@@ -54,7 +54,9 @@ export function openEditor(root, entry, { onBack, onMenu }) {
   // ---------- meta line + reusable switch ----------
   function renderMeta() {
     const d = new Date(entry.createdAt);
-    $('.meta-line').innerHTML = `${esc(fmtDate(entry.createdAt))} · ${esc(S.timeLabel(entry.createdAt))}${entry.pinned ? ` · ${icon('pin', 14)} Pinned` : ''}${locked() ? ' · Read-only' : ''}`;
+    // Date and time on the left (cut off with … if space runs out); word count on the right.
+    $('.meta-line').innerHTML = `<span class="meta-left">${esc(fmtDate(entry.createdAt))} · ${esc(S.timeLabel(entry.createdAt))}${entry.pinned ? ` · ${icon('pin', 14)} Pinned` : ''}${locked() ? ' · Read-only' : ''}</span>${state().showWordCount !== false ? '<span class="meta-words"></span>' : ''}`;
+    updateWordCount();
     $('.reusable-row').innerHTML = entry.type === 'checklist' ? `
       <label class="switch"><input type="checkbox" ${entry.reusable ? 'checked' : ''}><span></span> Reusable checklist</label>
       ${entry.reusable ? '<button class="btn small" data-a="uncheck">Uncheck all</button>' : ''}` : '';
@@ -75,7 +77,6 @@ export function openEditor(root, entry, { onBack, onMenu }) {
     if (ex.weather) chips.push(ex.weather);
     if (ex.cycle) chips.push(`Cycle day ${ex.cycle}`);
     if (ex.location) chips.push(ex.location);
-    if (ex.words) chips.push(`${wordCount()} words`);
     $('.extras-chips').innerHTML = chips.map((c) => `<span class="chip">${esc(c)}</span>`).join('');
     $('.extras-bar').innerHTML = extrasOn().map((k) =>
       `<button class="xb ${openExtra === k ? 'on' : ''} ${ex[k] ? 'set' : ''}" data-x="${k}">${esc(CONFIG.extraLabels[k])}</button>`).join('');
@@ -151,16 +152,16 @@ export function openEditor(root, entry, { onBack, onMenu }) {
       inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } };
       p.querySelector('[data-a=clr]')?.addEventListener('click', () => setEx('cycle', null));
     }
-    if (openExtra === 'words') {
-      p.innerHTML = `<div class="row"><span>${wordCount()} words</span><div class="grow"></div>
-        <label class="switch"><input type="checkbox" ${ex.words ? 'checked' : ''}><span></span> Show on entry</label></div>`;
-      p.querySelector('input').onchange = (e) => setEx('words', e.target.checked);
-    }
   }
   const geo = () => new Promise((res, rej) => (nativeUI.expect(), navigator.geolocation)
     ? navigator.geolocation.getCurrentPosition((p) => res(p.coords), rej, { timeout: 10000, maximumAge: 600000 })
     : rej(new Error('no geo')));
   const wordCount = () => (plainText(body.innerHTML).match(/\S+/g) || []).length;
+  function updateWordCount() {
+    const el = $('.meta-words'); if (!el) return;
+    const n = wordCount();
+    el.textContent = `${n.toLocaleString()} word${n === 1 ? '' : 's'}`;
+  }
 
   // ---------- saving + history ----------
   function snapshot() { return { t: Date.now(), html: body.innerHTML, title: title.value }; }
@@ -183,8 +184,7 @@ export function openEditor(root, entry, { onBack, onMenu }) {
     }
     await S.saveEntry(entry);
     $('.saved').textContent = 'Saved';
-    if (openExtra === 'words') renderPanel();
-    if (entry.extras?.words) renderExtras();
+    updateWordCount();
   }
 
   function pushHistory() {
