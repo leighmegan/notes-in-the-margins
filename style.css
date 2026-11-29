@@ -290,3 +290,11 @@ html.editing,html.editing body{overflow:hidden;height:100%;overscroll-behavior:n
 /* location · weather line under the date, styled like the date line */
 .meta-line2{display:block;width:100%;border:0;background:none;padding:0;margin:-.3rem 0 .5rem;text-align:left;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:inherit;font-size:.85rem;color:var(--textSoft)}
 .meta-line2[hidden]{display:none}
+/* toast: a slim banner along the bottom instead of a floating bubble */
+.toast{transition:transform .2s,opacity .2s;left:0;right:0;bottom:0;transform:translateY(100%);max-width:none;border-radius:0;padding:.55rem 1rem calc(.55rem + env(safe-area-inset-bottom));background:var(--surface2);color:var(--text);border-top:1px solid var(--border);font-size:.85rem;text-align:left;display:flex;align-items:center;gap:1rem;pointer-events:auto}
+.toast.above-tabs{padding-bottom:.55rem}
+.toast.show{transform:none}
+.toast:not(.show){pointer-events:none}
+.toast-msg{flex:1}
+.toast-act{border:0;background:none;color:var(--accent);font:inherit;font-weight:600;padding:.2rem .3rem;cursor:pointer}
+.toast-act[hidden]{display:none}

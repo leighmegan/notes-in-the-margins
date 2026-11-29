@@ -56,11 +56,23 @@ export function promptDialog(title, { label = '', value = '', placeholder = '', 
 }
 
 let toastTimer;
-export function toast(msg) {
+// A slim banner along the bottom. Optional action, e.g. { label: 'Undo', run: fn }.
+export function toast(msg, action) {
   let t = document.querySelector('.toast');
-  if (!t) { t = h('<div class="toast" role="status"></div>'); document.body.appendChild(t); }
-  t.textContent = msg; t.classList.add('show');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+  if (!t) { t = h('<div class="toast" role="status"><span class="toast-msg"></span><button class="toast-act"></button></div>'); document.body.appendChild(t); }
+  t.querySelector('.toast-msg').textContent = msg;
+  const btn = t.querySelector('.toast-act');
+  btn.hidden = !action;
+  if (action) { btn.textContent = action.label; btn.onclick = () => { t.classList.remove('show'); action.run(); }; }
+  // Sit just above the tab bar (or the editor toolbar) so nothing is covered.
+  const place = () => {
+    const under = document.querySelector('.tabbar') || document.querySelector('.editor .dock');
+    t.style.bottom = under ? `${Math.max(0, window.innerHeight - under.getBoundingClientRect().top)}px` : '';
+    t.classList.toggle('above-tabs', !!under);
+  };
+  place(); setTimeout(place, 120); // again after a screen change has drawn
+  t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), action ? 5000 : 2600);
 }
 
 export const fmtDate = (iso, opts = { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) =>
