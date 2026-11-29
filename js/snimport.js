@@ -182,4 +182,4 @@ function fromLines(lines) {
   return { html: out.join('') || '<p><br></p>', type: checks && checks === nonEmpty ? 'checklist' : 'journal', items };
 }
 
-export const _test = { fromLines, superToLines };
+export { fromLines, superToLines };

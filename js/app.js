@@ -5,6 +5,7 @@ import * as S from './store.js';
 import * as B from './backup.js';
 import * as C from './crypto.js';
 import { readStandardNotes } from './snimport.js';
+import { readKeep } from './keepimport.js';
 import { icon } from './icons.js';
 import { openEditor, entryMenu } from './editor.js';
 import { esc, h, sheet, confirmDialog, choiceDialog, promptDialog, toast, fmtDate, plainText, nativeUI } from './ui.js';
@@ -546,6 +547,7 @@ async function renderSettings() {
       <button class="btn wide" data-a="syncin">${icon('download')}<span class="grow">Sync in</span></button>
       <button class="btn wide" data-a="restore">${icon('restore')}<span class="grow">Restore backup</span></button>
       <button class="btn wide" data-a="snimport">${icon('upload')}<span class="grow">Import from Standard Notes</span></button>
+      <button class="btn wide" data-a="keepimport">${icon('upload')}<span class="grow">Import from Google Keep</span></button>
       ${snaps.length ? `<details><summary>Undo an import</summary>
         ${snaps.map((s) => `<div class="row"><span class="small soft grow">${esc(fmtDate(s.at, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))} · ${esc(s.reason)}</span><button class="btn small" data-snap="${s.id}">Undo</button></div>`).join('')}</details>` : ''}
     </div>
@@ -584,7 +586,7 @@ async function renderSettings() {
       <a class="menu-item" href="#/trash">${icon('trash')}<span class="grow">Trash</span><span class="small faint">${S.trashedEntries().length || ''}</span></a>
       <button class="menu-item" data-a="share">${icon('share')}<span class="grow">Share this app</span></button>
     </div>
-    <p class="small faint center">${S.liveEntries().length} entries${est ? ` · ${(est.usage / 1048576).toFixed(1)} MB` : ''} · v1.8.1</p>
+    <p class="small faint center">${S.liveEntries().length} entries${est ? ` · ${(est.usage / 1048576).toFixed(1)} MB` : ''} · v1.9.0</p>
   `);
   app.querySelector('[data-a=method]').value = method;
 
@@ -600,6 +602,21 @@ async function renderSettings() {
       else { await navigator.clipboard.writeText(url); toast('Link copied'); }
     } catch (x) { if (x.name !== 'AbortError') { try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch { toast(url); } } }
   });
+  on('keepimport', () => pickFile(async (f) => {
+    try {
+      const plan = await readKeep(f);
+      const s = plan.summary;
+      if (!plan.entries.length) return toast(s.skippedAlready ? 'Those notes are already imported.' : 'No notes to import in that file.');
+      const extra = [s.labels ? `${s.labels} label${s.labels === 1 ? '' : 's'} saved as collections.` : '',
+        s.trashed ? `${s.trashed} trashed in Keep, skipped.` : '', s.skippedAlready ? `${s.skippedAlready} already imported, skipped.` : '',
+        s.withMedia ? `${s.withMedia} had photos or recordings; their text comes in, the media doesn’t yet.` : ''].filter(Boolean).join(' ');
+      if (!(await confirmDialog('Import from Google Keep?', `Adds ${s.notes} note${s.notes === 1 ? '' : 's'}, keeping their original dates. ${extra} A snapshot is saved first so you can undo this.`, { ok: 'Import' }))) return;
+      await B.takeSnapshot('Google Keep import');
+      await plan.apply();
+      toast(`Imported ${s.notes} note${s.notes === 1 ? '' : 's'}`);
+      renderSettings();
+    } catch (x) { toast(x.message); }
+  }, '.zip,application/zip'));
   on('syncin', () => pickFile((f) => doImport(f, 'merge')));
   on('restore', () => pickFile((f) => doImport(f, 'replace')));
   on('snimport', () => pickFile(async (f) => {
