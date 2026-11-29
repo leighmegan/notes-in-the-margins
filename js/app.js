@@ -45,6 +45,7 @@ async function route() {
     case 'settings': return renderSettings();
     case 'templates': return renderTemplates();
     case 'collections': return renderCollections();
+    case 'open': return renderOpenItems();
     case 'collection': return renderCollection(arg);
     default: return renderDashboard();
   }
@@ -237,12 +238,21 @@ function renderDashboard() {
   // Recent = most recently edited, so an older entry you just reopened comes back to the front.
   const pinnedCols = S.sortedCollections().filter((c) => c.pinned);
   const recent = S.liveEntries().sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1)).slice(0, CONFIG.recentCount);
+  const myLists = S.liveEntries().filter((e) => e.type === 'checklist' && e.reusable).sort((a, b) => (a.title || '').localeCompare(b.title || ''));
+  const openCount = openItems().reduce((n, g) => n + g.items.length, 0);
+  const otd = onThisDay();
   shell('/', CONFIG.appName, `
     <div class="cards2">
       <button class="bigcard" data-new="journal">${icon('journal', 28)}<span>New Entry</span></button>
       <button class="bigcard" data-new="checklist">${icon('checklist', 28)}<span>New Checklist</span></button>
     </div>
     ${pinnedCols.length ? `<div class="colrow">${pinnedCols.map((c) => `<a class="colchip" href="#/collection/${c.id}">${collIcon(c, 16)}<span>${esc(c.name)}</span></a>`).join('')}</div>` : ''}
+    <div class="quiet-lines">
+      ${openCount ? `<a class="quiet" href="#/open">${icon('checklist', 16)}<span class="grow">${openCount} open checklist item${openCount === 1 ? '' : 's'}</span>${icon('chevR', 16)}</a>` : ''}
+      ${otd.all.length ? `<button class="quiet" data-a="otd" aria-expanded="${otdOpen}">${icon('restore', 16)}<span class="grow">On this day: ${otd.shown.length ? `${otd.shown.length} entr${otd.shown.length === 1 ? 'y' : 'ies'} from past years` : 'only hidden entries'}</span>${icon(otdOpen ? 'chevL' : 'chevR', 16)}</button>
+        ${otdOpen ? otdPanel(otd) : ''}` : ''}
+    </div>
+    ${myLists.length ? `<h2 class="sec">My lists</h2><div class="colrow lists">${myLists.map((e) => `<a class="colchip" href="#/entry/${e.id}">${icon('checklist', 16)}<span>${esc(e.title || 'Untitled list')}</span></a>`).join('')}</div>` : ''}
     ${recent.length ? `<h2 class="sec">Recent</h2><div class="hscroll">${recent.map(recentCard).join('')}</div>` : ''}
     ${pinned.length ? `<h2 class="sec">Pinned</h2><div class="list">${pinned.map((e) => row(e)).join('')}</div>` : ''}
   `);
@@ -250,6 +260,77 @@ function renderDashboard() {
     const e = S.newEntry(b.dataset.new);
     await S.saveEntry(e, { touch: false });
     go('/entry/' + e.id);
+  }));
+  app.querySelector('[data-a=otd]')?.addEventListener('click', () => { otdOpen = !otdOpen; if (!otdOpen) otdPeek = false; renderDashboard(); });
+  app.querySelector('[data-a=peek]')?.addEventListener('click', () => { otdPeek = !otdPeek; renderDashboard(); });
+  app.querySelectorAll('[data-unhide]').forEach((b) => (b.onclick = async (ev) => {
+    ev.preventDefault();
+    const e = S.state.entries.get(b.dataset.unhide);
+    e.hiddenFromOnThisDay = false; await S.saveEntry(e, { touch: false });
+    toast('Showing in On This Day', { label: 'Undo', run: async () => { e.hiddenFromOnThisDay = true; await S.saveEntry(e, { touch: false }); } });
+  }));
+}
+
+// ---------- On This Day ----------
+// Entries from today's month and day in earlier years. Collapsed until tapped; hidden ones
+// stay out unless you peek, and peeking changes nothing.
+let otdOpen = false, otdPeek = false;
+function onThisDay() {
+  const now = new Date();
+  const all = S.liveEntries().filter((e) => {
+    const d = new Date(e.createdAt);
+    return d.getMonth() === now.getMonth() && d.getDate() === now.getDate() && d.getFullYear() < now.getFullYear();
+  }).sort(S.byNewest);
+  return { all, shown: all.filter((e) => !e.hiddenFromOnThisDay), hidden: all.filter((e) => e.hiddenFromOnThisDay) };
+}
+function otdPanel(otd) {
+  const yearsAgo = (e) => { const n = new Date().getFullYear() - new Date(e.createdAt).getFullYear(); return `${n} year${n === 1 ? '' : 's'} ago`; };
+  return `<div class="otd">
+    ${otd.shown.length ? `<div class="list">${otd.shown.map((e) => row(e).replace('<span class="ri-sub small soft">', `<span class="ri-sub small soft">${yearsAgo(e)} · `)).join('')}</div>` : ''}
+    ${otd.hidden.length ? `<button class="btn small" data-a="peek">${icon(otdPeek ? 'eyeOff' : 'eye', 14)} ${otdPeek ? 'Stop peeking' : `Peek at ${otd.hidden.length} hidden`}</button>
+      ${otdPeek ? `<div class="list peeked">${otd.hidden.map((e) => `<div class="peek-row">${row(e)}<button class="btn small" data-unhide="${e.id}">Unhide</button></div>`).join('')}</div>` : ''}` : ''}
+  </div>`;
+}
+
+// ---------- Open Items ----------
+// Every unchecked checklist item, grouped under its entry (newest entry first).
+function openItems() {
+  const groups = [];
+  for (const e of S.liveEntries().sort(S.byNewest)) {
+    if (!e.body.includes('checklist')) continue;
+    const d = document.createElement('div'); d.innerHTML = e.body;
+    const all = [...d.querySelectorAll('ul.checklist li')];
+    const items = [];
+    all.forEach((li, idx) => {
+      if (li.hasAttribute('data-checked')) return;
+      const own = [...li.childNodes].filter((n) => !(n.nodeType === 1 && /^(UL|OL)$/.test(n.tagName))).map((n) => n.textContent).join('').trim();
+      if (own) items.push({ idx, text: own, depth: (() => { let k = 0, p = li.parentElement; while (p && p !== d) { if (p.tagName === 'LI') k++; p = p.parentElement; } return k; })() });
+    });
+    if (items.length) groups.push({ entry: e, items });
+  }
+  return groups;
+}
+async function setItemChecked(entry, idx, checked) {
+  const d = document.createElement('div'); d.innerHTML = entry.body;
+  const li = d.querySelectorAll('ul.checklist li')[idx];
+  if (!li) return;
+  if (checked) li.setAttribute('data-checked', ''); else li.removeAttribute('data-checked');
+  entry.body = d.innerHTML;
+  await S.saveEntry(entry);
+}
+function renderOpenItems() {
+  const groups = openItems();
+  shell('/', 'Open items', `
+    <a class="back-link small" href="#/">${icon('back', 16)} Home</a>
+    ${groups.length ? groups.map((g) => `<section class="og">
+      <a class="og-title" href="#/entry/${g.entry.id}">${icon(g.entry.type === 'checklist' ? 'checklist' : 'journal', 16)}<span>${esc(g.entry.title || 'Untitled')}</span>${g.entry.reusable ? '<span class="tag">Reusable</span>' : ''}</a>
+      <div class="list">${g.items.map((it) => `<label class="oi" style="padding-left:${0.9 + it.depth * 1.4}rem"><input type="checkbox" data-e="${g.entry.id}" data-i="${it.idx}"><span>${esc(it.text)}</span></label>`).join('')}</div>
+    </section>`).join('') : '<p class="empty soft">Everything is checked off.</p>'}`);
+  app.querySelectorAll('.oi input').forEach((cb) => (cb.onchange = async () => {
+    const e = S.state.entries.get(cb.dataset.e), i = +cb.dataset.i;
+    cb.closest('.oi').classList.add('done');
+    await setItemChecked(e, i, true);
+    toast('Checked off', { label: 'Undo', run: async () => { await setItemChecked(e, i, false); } });
   }));
 }
 
@@ -606,14 +687,16 @@ function renderSearch() {
     const q = searchState.q.trim();
     const out = app.querySelector('.results');
     if (!q) { out.innerHTML = ''; return; }
-    const words = q.toLowerCase().split(/\s+/);
+    // Words in "quotes" must appear together; other words can be anywhere.
+    const phrases = [...q.toLowerCase().matchAll(/"([^"]+)"/g)].map((m) => m[1].trim()).filter(Boolean);
+    const words = [...phrases, ...q.toLowerCase().replace(/"[^"]*"?/g, ' ').split(/\s+/).filter(Boolean)];
     const hits = S.liveEntries().filter((e) => {
       if (searchState.type !== 'all' && e.type !== searchState.type) return false;
       if (searchState.year !== 'all' && new Date(e.createdAt).getFullYear() !== +searchState.year) return false;
       if (searchState.col && searchState.col !== 'all' && !e.collectionIds?.includes(searchState.col)) return false;
       const hay = [e.title, plainText(e.body), fmtDate(e.createdAt, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }),
         S.timeLabel(e.createdAt), ...Object.values(e.extras || {}).filter((v) => typeof v === 'string'), e.extras?.cycle ? `cycle day ${e.extras.cycle}` : ''].join(' ').toLowerCase();
-      return words.every((w) => hay.includes(w));
+      return words.every((w) => hay.replace(/\s+/g, ' ').includes(w));
     }).sort(S.byNewest);
     out.innerHTML = hits.length ? `<p class="small soft">${hits.length} result${hits.length === 1 ? '' : 's'}</p><div class="list">${hits.map((e) => row(e, { q: words[0] })).join('')}</div>`
       : '<p class="empty soft">No matches.</p>';
@@ -691,6 +774,7 @@ async function renderSettings() {
       <button class="btn wide" data-a="syncout">${icon('upload')}<span class="grow">Sync out</span>${lastSync ? `<span class="small faint">${esc(fmtDate(lastSync, { month: 'short', day: 'numeric' }))}</span>` : ''}</button>
       <button class="btn wide" data-a="syncin">${icon('download')}<span class="grow">Sync in</span></button>
       <button class="btn wide" data-a="restore">${icon('restore')}<span class="grow">Restore backup</span></button>
+      <button class="btn wide" data-a="testbackup">${icon('check')}<span class="grow">Test a backup</span></button>
       <button class="btn wide" data-a="snimport">${icon('upload')}<span class="grow">Import from Standard Notes</span></button>
       <button class="btn wide" data-a="keepimport">${icon('upload')}<span class="grow">Import from Google Keep</span></button>
       ${snaps.length ? `<details><summary>Undo an import</summary>
@@ -731,7 +815,7 @@ async function renderSettings() {
       <a class="menu-item" href="#/trash">${icon('trash')}<span class="grow">Trash</span><span class="small faint">${S.trashedEntries().length || ''}</span></a>
       <button class="menu-item" data-a="share">${icon('share')}<span class="grow">Share this app</span></button>
     </div>
-    <p class="small faint center">${S.liveEntries().length} entries${est ? ` · ${(est.usage / 1048576).toFixed(1)} MB` : ''} · v2.0.0</p>
+    <p class="small faint center">${S.liveEntries().length} entries${est ? ` · ${(est.usage / 1048576).toFixed(1)} MB` : ''} · v2.1.0</p>
   `);
   app.querySelector('[data-a=method]').value = method;
 
@@ -762,6 +846,25 @@ async function renderSettings() {
       renderSettings();
     } catch (x) { toast(x.message); }
   }, '.zip,application/zip'));
+  // Opens a backup with the passphrase and reports what's inside. Changes nothing.
+  on('testbackup', () => pickFile(async (f) => {
+    try {
+      const res = await B.openBackup(f, () => promptDialog('Test this backup', { label: 'Enter the passphrase to check it unlocks this file. Nothing will change.', type: 'password', ok: 'Test', autocomplete: 'current-password' }), { useCurrentKey: false });
+      const p = res.payload;
+      const live = p.entries.filter((e) => !e.deletedAt).length;
+      const newest = p.entries.reduce((m, e) => (e.updatedAt > m ? e.updatedAt : m), '');
+      await sheet('Backup works', (body, close) => {
+        body.innerHTML = `<p>${icon('check', 18)} The passphrase unlocks <b>${esc(f.name)}</b>.</p>
+          <div class="card stack"><div class="row"><span class="grow">Saved</span><span class="soft">${esc(fmtDate(p.exportedAt, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }))}</span></div>
+          <div class="row"><span class="grow">Entries</span><span class="soft">${live}</span></div>
+          <div class="row"><span class="grow">Collections</span><span class="soft">${(p.collections || []).length}</span></div>
+          <div class="row"><span class="grow">Templates</span><span class="soft">${(p.templates || []).length}</span></div>
+          ${newest ? `<div class="row"><span class="grow">Newest change</span><span class="soft">${esc(fmtDate(newest, { month: 'short', day: 'numeric', year: 'numeric' }))}</span></div>` : ''}</div>
+          <p class="small soft">Nothing on this device was changed.</p><div class="row end"><button class="btn primary">Done</button></div>`;
+        body.querySelector('button').onclick = () => close();
+      });
+    } catch (x) { if (x.message !== 'Import cancelled') toast(x.message); }
+  }));
   on('syncin', () => pickFile((f) => doImport(f, 'merge')));
   on('restore', () => pickFile((f) => doImport(f, 'replace')));
   on('snimport', () => pickFile(async (f) => {

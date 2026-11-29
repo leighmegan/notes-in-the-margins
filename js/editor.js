@@ -31,6 +31,7 @@ export function openEditor(root, entry, { onBack, onMenu, onCollections }) {
     </header>
     <div class="editor-scroll">
       <textarea class="title-input" rows="1" placeholder="${entry.type === 'checklist' ? 'Checklist title' : 'Title'}" aria-label="Title">${esc(entry.title)}</textarea>
+      <div class="lock-bar small" hidden></div>
       <div class="meta-line small soft"></div>
       <button class="meta-line2 small soft" hidden aria-label="Edit location and weather"></button>
       <div class="meta-extras small" hidden></div>
@@ -54,7 +55,7 @@ export function openEditor(root, entry, { onBack, onMenu, onCollections }) {
   function renderMeta() {
     const d = new Date(entry.createdAt);
     // Date and time on the left (cut off with … if space runs out); word count on the right.
-    $('.meta-line').innerHTML = `<span class="meta-left">${esc(fmtDate(entry.createdAt))} · ${esc(S.timeLabel(entry.createdAt))}${entry.pinned ? ` · ${icon('pin', 14)} Pinned` : ''}${locked() ? ' · Read-only' : ''}</span>${state().showWordCount !== false ? '<span class="meta-words"></span>' : ''}`;
+    $('.meta-line').innerHTML = `<span class="meta-left">${esc(fmtDate(entry.createdAt))} · ${esc(S.timeLabel(entry.createdAt))}${entry.pinned ? ` · ${icon('pin', 14)} Pinned` : ''}</span>${state().showWordCount !== false ? '<span class="meta-words"></span>' : ''}`;
     updateWordCount();
     renderPlace();
     renderCols();
@@ -68,7 +69,23 @@ export function openEditor(root, entry, { onBack, onMenu, onCollections }) {
     void d;
   }
   // Soft lock arrives in v2; the hook is here so it plugs in without editor changes.
-  const locked = () => false;
+  // Soft lock: journal entries older than CONFIG.softLockYears open read-only. Reusable
+  // checklists never lock. "Edit anyway" unlocks just this visit.
+  let unlockedNow = false;
+  const locked = () => !unlockedNow && entry.type === 'journal' && !entry.reusable &&
+    Date.now() - Date.parse(entry.createdAt) > CONFIG.softLockYears * 365.25 * 864e5;
+  function applyLock() {
+    const l = locked();
+    body.contentEditable = l ? 'false' : 'true';
+    title.readOnly = l;
+    root.querySelector('.editor').classList.toggle('locked', l);
+    const bar = $('.lock-bar');
+    bar.hidden = !l;
+    if (l) {
+      bar.innerHTML = `<span>${icon('lock', 14)} Read-only · over ${CONFIG.softLockYears} years old</span><button class="btn small" data-a="unlock">Edit anyway</button>`;
+      bar.querySelector('[data-a=unlock]').onclick = () => { unlockedNow = true; applyLock(); renderMeta(); body.focus(); };
+    }
+  }
 
   // ---------- extras ----------
   // Mood and cycle day: a quiet line under location/weather. "+ Mood" until set, then the value.
@@ -410,12 +427,22 @@ export function openEditor(root, entry, { onBack, onMenu, onCollections }) {
     if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
     else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
     else if (e.key === 'Tab') { e.preventDefault(); run(e.shiftKey ? 'outdent' : 'indent'); }
+    // Laptop shortcuts (Ctrl on Windows, ⌘ on Mac). Ctrl+B / Ctrl+I / Ctrl+U are built in.
+    else if (mod && e.shiftKey && e.key === '7') { e.preventDefault(); run('numbers'); }
+    else if (mod && e.shiftKey && e.key === '8') { e.preventDefault(); run('bullets'); }
+    else if (mod && e.shiftKey && e.key === '9') { e.preventDefault(); run('checklist'); }
+    else if (mod && e.shiftKey && e.key.toLowerCase() === 'x') { e.preventDefault(); run('strike'); }
+    else if (mod && e.shiftKey && e.key.toLowerCase() === 'h') { e.preventDefault(); run('highlight'); }
+    else if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); run('link'); }
+    else if (mod && e.altKey && (e.key === '1' || e.code === 'Digit1')) { e.preventDefault(); run('heading'); }
+    else if (mod && e.altKey && (e.key === '2' || e.code === 'Digit2')) { e.preventDefault(); run('subheading'); }
+    else if (mod && e.altKey && (e.key === '0' || e.code === 'Digit0')) { e.preventDefault(); run('body'); }
   });
 
   // Tapping the checkbox area of a checklist line toggles it.
   body.addEventListener('click', (e) => {
     const li = e.target.closest?.('ul.checklist > li');
-    if (!li || !body.contains(li)) return;
+    if (!li || !body.contains(li) || locked()) return;
     const rect = li.getBoundingClientRect();
     if (e.clientX - rect.left > 30) return;
     e.preventDefault();
@@ -497,8 +524,9 @@ export function openEditor(root, entry, { onBack, onMenu, onCollections }) {
   });
 
   renderMeta(); renderExtras();
+  applyLock();
   autoPlace();
-  if (!entry.title && !plainText(entry.body)) title.focus();
+  if (!entry.title && !plainText(entry.body) && !locked()) title.focus();
   return api;
 }
 

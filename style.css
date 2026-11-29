@@ -338,3 +338,27 @@ html.editing,html.editing body{overflow:hidden;height:100%;overscroll-behavior:n
 .meta-cols[hidden]{display:none}
 .tab{min-width:56px}
 .toast{z-index:40}
+/* home: quiet lines (open items, on this day) */
+.quiet-lines{display:flex;flex-direction:column;margin-top:.9rem}
+.quiet{display:flex;align-items:center;gap:.55rem;width:100%;padding:.6rem .2rem;border:0;background:none;color:var(--textSoft);font:inherit;font-size:.92rem;text-decoration:none;text-align:left;cursor:pointer;border-bottom:1px solid var(--border)}
+.quiet:last-child{border-bottom:0}
+.otd{display:flex;flex-direction:column;gap:.6rem;padding:.3rem 0 .8rem;align-items:flex-start}
+.otd .list{width:100%}
+.peeked{opacity:.75}
+.peek-row{display:flex;align-items:center;gap:.5rem;padding-right:.6rem}
+.peek-row .row-item{flex:1;border-top:0}
+/* open items */
+.og{margin-bottom:1.1rem}
+.og-title{display:flex;align-items:center;gap:.45rem;font-weight:600;color:var(--text);text-decoration:none;margin:.2rem .2rem .45rem}
+.og-title .tag{margin-left:.2rem}
+.oi{display:flex;align-items:flex-start;gap:.7rem;padding:.65rem .9rem;border-top:1px solid var(--border);cursor:pointer}
+.oi:first-child{border-top:0}
+.oi input{width:20px;height:20px;margin:.1rem 0 0;accent-color:var(--check);flex:none}
+.oi.done span{color:var(--textFaint)}
+/* soft lock */
+.lock-bar{display:flex;align-items:center;gap:.6rem;justify-content:space-between;padding:.45rem .7rem;margin:.2rem 0 .6rem;border-radius:10px;background:var(--surface);color:var(--textSoft)}
+.lock-bar[hidden]{display:none}
+.lock-bar .ic{display:inline-block;vertical-align:-2px}
+.editor.locked .body{cursor:default}
+.colrow.lists{margin-top:0}
+.lock-bar .btn{white-space:nowrap;flex:none}
