@@ -47,8 +47,9 @@ export const CONFIG = {
 
   // Toolbar: two rows that scroll sideways. Each item is a command name from editor.js.
   toolbar: [
-    ['bullets', 'numbers', 'checklist', 'indent', 'outdent', 'undo', 'redo'],
-    ['heading', 'subheading', 'body', 'bold', 'italic', 'underline', 'strike', 'highlight', 'link'],
+    // One row that scrolls sideways. The first nine show without scrolling on an iPhone.
+    ['indent', 'outdent', 'checklist', 'bold', 'italic', 'heading', 'subheading', 'undo', 'redo',
+      'bullets', 'numbers', 'body', 'underline', 'strike', 'highlight', 'link'],
   ],
 
   // Colors. Dark mode is the deep navy look; light mode follows the phone setting.

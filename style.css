@@ -298,3 +298,13 @@ html.editing,html.editing body{overflow:hidden;height:100%;overscroll-behavior:n
 .toast-msg{flex:1}
 .toast-act{border:0;background:none;color:var(--accent);font:inherit;font-weight:600;padding:.2rem .3rem;cursor:pointer}
 .toast-act[hidden]{display:none}
+/* single scrolling toolbar row; fades at the right edge to hint there's more */
+.toolbar{padding:.1rem .2rem}
+.tb-row{overflow-x:auto;scroll-snap-type:x proximity;-webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);mask-image:linear-gradient(90deg,#000 88%,transparent)}
+.tb-row.at-end{-webkit-mask-image:none;mask-image:none}
+.tb{flex:0 0 42px;width:42px;height:38px;scroll-snap-align:start}
+/* mood / cycle day line under location and weather */
+.meta-extras{display:flex;flex-wrap:wrap;align-items:center;gap:.15rem;margin:-.3rem 0 .6rem;color:var(--textSoft)}
+.meta-extras[hidden]{display:none}
+.mx{border:0;background:none;padding:.1rem 0;font:inherit;font-size:.85rem;color:var(--textFaint);cursor:pointer}
+.mx.set{color:var(--textSoft)}

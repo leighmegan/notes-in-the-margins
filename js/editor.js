@@ -17,7 +17,6 @@ const WEATHER = { 0: 'Clear', 1: 'Mostly clear', 2: 'Partly cloudy', 3: 'Overcas
 export function openEditor(root, entry, { onBack, onMenu }) {
   let history = { steps: [], index: -1 };
   let saveTimer = null;
-  let openExtra = null;
   let savedRange = null;
   const extrasOn = () => CONFIG.extras.filter((k) => state().extrasEnabled?.[k] !== false);
   const state = () => S.state.settings;
@@ -34,15 +33,13 @@ export function openEditor(root, entry, { onBack, onMenu }) {
       <textarea class="title-input" rows="1" placeholder="${entry.type === 'checklist' ? 'Checklist title' : 'Title'}" aria-label="Title">${esc(entry.title)}</textarea>
       <div class="meta-line small soft"></div>
       <button class="meta-line2 small soft" hidden aria-label="Edit location and weather"></button>
+      <div class="meta-extras small" hidden></div>
       <div class="reusable-row"></div>
-      <div class="extras-chips"></div>
       <div class="body" contenteditable="true" spellcheck="true" aria-label="Entry text"></div>
     </div>
     <div class="dock">
       <div class="toolbar">${CONFIG.toolbar.map((row) => `<div class="tb-row">${row.map((c) =>
         `<button class="tb" data-cmd="${c}" aria-label="${LABELS[c]}" title="${LABELS[c]}">${icon(c)}</button>`).join('')}</div>`).join('')}</div>
-      <div class="extra-panel" hidden></div>
-      <div class="extras-bar"></div>
     </div>
   </div>`;
 
@@ -71,57 +68,53 @@ export function openEditor(root, entry, { onBack, onMenu }) {
   const locked = () => false;
 
   // ---------- extras ----------
+  // Mood and cycle day: a quiet line under location/weather. "+ Mood" until set, then the value.
   function renderExtras() {
     const ex = entry.extras || {};
-    const chips = [];
-    if (ex.mood) chips.push(ex.mood);
-    if (ex.cycle) chips.push(`Cycle day ${ex.cycle}`);
-    $('.extras-chips').innerHTML = chips.map((c) => `<span class="chip">${esc(c)}</span>`).join('');
-    $('.extras-bar').innerHTML = extrasOn().map((k) =>
-      `<button class="xb ${openExtra === k ? 'on' : ''} ${ex[k] ? 'set' : ''}" data-x="${k}">${esc(CONFIG.extraLabels[k])}</button>`).join('');
-    $('.extras-bar').querySelectorAll('[data-x]').forEach((b) => {
-      b.onpointerdown = keepFocus;
-      b.onclick = () => { openExtra = openExtra === b.dataset.x ? null : b.dataset.x; renderExtras(); renderPanel(); };
+    const on = extrasOn();
+    const parts = [];
+    if (on.includes('mood')) parts.push(`<button class="mx ${ex.mood ? 'set' : ''}" data-x="mood">${ex.mood ? esc(ex.mood) : '+ Mood'}</button>`);
+    if (on.includes('cycle')) parts.push(`<button class="mx ${ex.cycle ? 'set' : ''}" data-x="cycle">${ex.cycle ? `Cycle day ${ex.cycle}` : '+ Cycle day'}</button>`);
+    const el = $('.meta-extras');
+    el.innerHTML = parts.join('<span class="faint"> · </span>');
+    el.hidden = !parts.length;
+    el.querySelectorAll('[data-x]').forEach((b) => (b.onclick = () => (b.dataset.x === 'mood' ? pickMood() : pickCycle())));
+  }
+  const setEx = (k, v) => { const ex = entry.extras || (entry.extras = {}); if (v) ex[k] = v; else delete ex[k]; save(true); renderExtras(); };
+
+  function pickMood() {
+    const ex = entry.extras || {};
+    return sheet('Mood', (b, close) => {
+      const draw = () => {
+        const words = state().moodWords || [];
+        b.innerHTML = `<div class="chips">${words.map((w) => `<button class="chip pick ${ex.mood === w ? 'on' : ''}" data-w="${esc(w)}">${esc(w)}</button>`).join('')}
+          <button class="chip add" data-a="add">${icon('plus', 14)} Add word</button></div>
+          <div class="row end">${ex.mood ? '<button class="btn" data-a="clr">Clear</button>' : ''}<button class="btn" data-a="done">Done</button></div>`;
+        b.querySelectorAll('[data-w]').forEach((x) => (x.onclick = () => { setEx('mood', ex.mood === x.dataset.w ? null : x.dataset.w); close(); }));
+        b.querySelector('[data-a=add]').onclick = async () => {
+          const w = (await promptDialog('Add a mood word', { placeholder: 'Content', ok: 'Add' }))?.trim();
+          if (!w) return;
+          if (!words.includes(w)) { state().moodWords = [...words, w]; await S.saveSettings(); }
+          setEx('mood', w); close();
+        };
+        b.querySelector('[data-a=clr]')?.addEventListener('click', () => { setEx('mood', null); close(); });
+        b.querySelector('[data-a=done]').onclick = () => close();
+      };
+      draw();
     });
   }
 
-  function renderPanel() {
-    const p = $('.extra-panel');
-    if (!openExtra) { p.hidden = true; p.innerHTML = ''; return; }
-    p.hidden = false;
-    const ex = entry.extras || (entry.extras = {});
-    const setEx = (k, v) => { if (v) ex[k] = v; else delete ex[k]; save(true); renderExtras(); renderPanel(); };
-
-    if (openExtra === 'mood') {
-      const words = state().moodWords || [];
-      p.innerHTML = `<div class="chips">${words.map((w) => `<button class="chip pick ${ex.mood === w ? 'on' : ''}" data-w="${esc(w)}">${esc(w)}</button>`).join('')}
-        <button class="chip add" data-a="add">${icon('plus', 14)} Add word</button></div>`;
-      p.querySelectorAll('[data-w]').forEach((b) => (b.onclick = () => setEx('mood', ex.mood === b.dataset.w ? null : b.dataset.w)));
-      p.querySelector('[data-a=add]').onclick = async () => {
-        const w = (await promptDialog('Add a mood word', { placeholder: 'Content', ok: 'Add' }))?.trim();
-        if (!w) return;
-        if (!words.includes(w)) { state().moodWords = [...words, w]; await S.saveSettings(); }
-        setEx('mood', w);
-      };
-    }
-    if (openExtra === 'cycle') {
-      // Just a number you type. Nothing is predicted or filled in for you.
-      p.innerHTML = `<div class="row">
-          <input class="input cycle-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" placeholder="0" value="${ex.cycle || ''}" aria-label="Cycle day">
-          ${ex.cycle ? '<button class="btn small" data-a="clr">Clear</button>' : ''}
-        </div>`;
-      const inp = p.querySelector('input');
-      // Save as you type; redraw only when you're done so the keyboard stays open.
-      let t;
-      inp.oninput = () => {
-        inp.value = inp.value.replace(/\D/g, '').slice(0, 2);
-        clearTimeout(t);
-        t = setTimeout(() => { const n = +inp.value; if (n) ex.cycle = n; else delete ex.cycle; save(true); }, 400);
-      };
-      inp.onchange = () => { clearTimeout(t); setEx('cycle', +inp.value || null); };
-      inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } };
-      p.querySelector('[data-a=clr]')?.addEventListener('click', () => setEx('cycle', null));
-    }
+  function pickCycle() {
+    const ex = entry.extras || {};
+    return sheet('Cycle day', (b, close) => {
+      b.innerHTML = `<form class="row"><input class="input cycle-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" placeholder="0" value="${ex.cycle || ''}" aria-label="Cycle day">
+        <div class="grow"></div>${ex.cycle ? '<button type="button" class="btn" data-a="clr">Clear</button>' : ''}<button class="btn primary">Save</button></form>`;
+      const inp = b.querySelector('input');
+      inp.oninput = () => { inp.value = inp.value.replace(/\D/g, '').slice(0, 2); };
+      b.querySelector('form').onsubmit = (e) => { e.preventDefault(); setEx('cycle', +inp.value || null); close(); };
+      b.querySelector('[data-a=clr]')?.addEventListener('click', () => { setEx('cycle', null); close(); });
+      setTimeout(() => inp.focus(), 50);
+    });
   }
   const geo = () => new Promise((res, rej) => (nativeUI.expect(), navigator.geolocation)
     ? navigator.geolocation.getCurrentPosition((p) => res(p.coords), rej, { timeout: 10000, maximumAge: 600000 })
@@ -366,6 +359,8 @@ export function openEditor(root, entry, { onBack, onMenu }) {
   }
 
   // ---------- events ----------
+  // Drop the right-edge fade once the toolbar is scrolled to the end.
+  root.querySelectorAll('.tb-row').forEach((r) => r.addEventListener('scroll', () => r.classList.toggle('at-end', r.scrollLeft + r.clientWidth >= r.scrollWidth - 4), { passive: true }));
   root.querySelectorAll('.tb').forEach((b) => {
     b.addEventListener('pointerdown', keepFocus);
     b.addEventListener('mousedown', keepFocus);
