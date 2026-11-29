@@ -23,7 +23,7 @@ let searchState = { q: '', type: 'all', year: 'all' };
 (function applyTheme() {
   const css = (o) => Object.entries(o).map(([k, v]) => `--${k}:${v};`).join('');
   const st = document.createElement('style');
-  st.textContent = `:root{${css(CONFIG.colors.light)}--fs-h:${CONFIG.fontSizes.heading};--fs-sh:${CONFIG.fontSizes.subheading};--fs-b:${CONFIG.fontSizes.body}}
+  st.textContent = `:root{${css(CONFIG.colors.light)}--fs-h:${CONFIG.fontSizes.heading};--fs-sh:${CONFIG.fontSizes.subheading};--fs-b:${CONFIG.fontSizes.body};--bullet:${JSON.stringify(CONFIG.bulletMarker + '  ')}}
     @media (prefers-color-scheme: dark){:root{${css(CONFIG.colors.dark)}}}`;
   document.head.appendChild(st);
   document.title = CONFIG.appName;
@@ -111,11 +111,21 @@ async function addStarterTemplates() {
     await S.saveTemplate({ id: S.uid(), kind: 'template', name: 'Mood review', type: 'journal', createdAt: S.nowISO(),
       body: MOOD_REVIEW });
   }
+  // Class log, reworked to match how classes actually go. Updates an unedited copy once.
+  const CLASS_LOG = '<p>Gym: InShape Ladies Fitness</p><p>Class: </p><p>Instructor: </p>'
+    + ['Moves', 'Sequence', 'Song', 'Ideas', 'Areas to Improve', 'Areas of Confidence'].map((h) => `<h3>${h}</h3><ul><li><br></li></ul>`).join('');
+  if (S.state.settings.starterTemplates && !S.state.settings.classLogV2) {
+    const t = [...S.state.templates.values()].find((x) => x.name === 'Class log');
+    if (t && t.body.startsWith('<h3>Class</h3><p>Style and instructor: </p>')) { t.body = CLASS_LOG; await S.saveTemplate(t); }
+    S.state.settings.classLogV2 = true;
+    await S.saveSettings();
+  }
   if (S.state.settings.starterTemplates) return;
+  S.state.settings.classLogV2 = true;
   S.state.settings.starterTemplates = true;
   await S.saveSettings();
   const t = (name, type, body) => S.saveTemplate({ id: S.uid(), kind: 'template', name, type, body, createdAt: S.nowISO() });
-  await t('Class log', 'journal', '<h3>Class</h3><p>Style and instructor: </p><h3>What we worked on</h3><ul><li><br></li></ul><h3>What clicked</h3><ul><li><br></li></ul><h3>What was hard</h3><ul><li><br></li></ul><h3>Try next time</h3><ul class="checklist"><li><br></li></ul><h3>How my body felt</h3><p><br></p>');
+  await t('Class log', 'journal', CLASS_LOG);
   await t('House project log', 'journal', '<h3>Project</h3><p><br></p><h3>Done today</h3><ul class="checklist"><li><br></li></ul><h3>Cost</h3><p>Materials: $ · Labor: $</p><h3>Problems or surprises</h3><p><br></p><h3>Next steps</h3><ul class="checklist"><li><br></li></ul>');
 }
 
@@ -910,7 +920,7 @@ async function renderSettings() {
       <a class="menu-item" href="#/trash">${icon('trash')}<span class="grow">Trash</span><span class="small faint">${S.trashedEntries().length || ''}</span></a>
       <button class="menu-item" data-a="share">${icon('share')}<span class="grow">Share this app</span></button>
     </div>
-    <p class="small faint center">${S.liveEntries().length} entries${est ? ` · ${(est.usage / 1048576).toFixed(1)} MB` : ''} · v2.4.0</p>
+    <p class="small faint center">${S.liveEntries().length} entries${est ? ` · ${(est.usage / 1048576).toFixed(1)} MB` : ''} · v2.4.1</p>
   `);
   app.querySelector('[data-a=method]').value = method;
 

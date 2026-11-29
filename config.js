@@ -70,6 +70,9 @@ export const CONFIG = {
     },
   },
 
+  // The mark in front of bulleted list items (not checklists). Any short text works, e.g. '•'.
+  bulletMarker: '–',
+
   // Font sizes (system font throughout).
   fontSizes: { heading: '1.45rem', subheading: '1.15rem', body: '1rem' },
 };

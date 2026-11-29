@@ -376,3 +376,6 @@ html.editing,html.editing body{overflow:hidden;height:100%;overscroll-behavior:n
 .pick-list{max-height:50dvh;overflow-y:auto;margin-top:.5rem}
 /* press-and-hold on entries: no browser link preview or text selection */
 a[href^="#/entry/"]:not(.body a){-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+/* bulleted lists use a dash (set in config.js → bulletMarker) */
+.body ul:not(.checklist)>li::marker{content:var(--bullet);color:var(--textSoft)}
+.body ul:not(.checklist){padding-left:1.25rem}
