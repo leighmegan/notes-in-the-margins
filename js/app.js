@@ -92,14 +92,24 @@ async function addStarterTemplates() {
     await S.saveSettings();
   }
   // Mood review: a quick check-in for when you feel off and can't tell why.
+  const MOOD_REVIEW = '<p>Meals: </p><p>Water: </p><p>Sleep: </p><p>Caffeine: </p><p>Movement: </p><p>Outside: </p><p>People: </p><p>Body: </p>'
+    + '<h3>Done today</h3><ul><li><br></li></ul>'
+    + '<h3>Irritating me</h3><ul><li><br></li></ul>'
+    + '<h3>Good today</h3><ul><li><br></li></ul>'
+    + '<p>Need: </p>';
+  if (S.state.settings.moodReviewTemplate && !S.state.settings.moodReviewV2) {
+    // Add the new lines to the existing template, unless it's been edited.
+    const t = [...S.state.templates.values()].find((x) => x.name === 'Mood review');
+    if (t && t.body.startsWith('<p>Meals: </p><p>Water: </p><p>Sleep: </p><h3>')) { t.body = MOOD_REVIEW; await S.saveTemplate(t); }
+    S.state.settings.moodReviewV2 = true;
+    await S.saveSettings();
+  }
   if (!S.state.settings.moodReviewTemplate) {
+    S.state.settings.moodReviewV2 = true;
     S.state.settings.moodReviewTemplate = true;
     await S.saveSettings();
     await S.saveTemplate({ id: S.uid(), kind: 'template', name: 'Mood review', type: 'journal', createdAt: S.nowISO(),
-      body: '<p>Meals: </p><p>Water: </p><p>Sleep: </p>'
-        + '<h3>Done today</h3><ul><li><br></li></ul>'
-        + '<h3>Irritating me</h3><ul><li><br></li></ul>'
-        + '<h3>Good today</h3><ul><li><br></li></ul>' });
+      body: MOOD_REVIEW });
   }
   if (S.state.settings.starterTemplates) return;
   S.state.settings.starterTemplates = true;
@@ -900,7 +910,7 @@ async function renderSettings() {
       <a class="menu-item" href="#/trash">${icon('trash')}<span class="grow">Trash</span><span class="small faint">${S.trashedEntries().length || ''}</span></a>
       <button class="menu-item" data-a="share">${icon('share')}<span class="grow">Share this app</span></button>
     </div>
-    <p class="small faint center">${S.liveEntries().length} entries${est ? ` · ${(est.usage / 1048576).toFixed(1)} MB` : ''} · v2.3.0</p>
+    <p class="small faint center">${S.liveEntries().length} entries${est ? ` · ${(est.usage / 1048576).toFixed(1)} MB` : ''} · v2.4.0</p>
   `);
   app.querySelector('[data-a=method]').value = method;
 
@@ -1176,6 +1186,80 @@ function autoCover() { if (S.isUnlocked() && coverPrefs.auto) showCover(); }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') autoCover(); });
 window.addEventListener('pagehide', autoCover);
 if (isIOS) window.addEventListener('blur', () => { if (!nativeUI.active) autoCover(); });
+
+// ---------- press and hold an entry anywhere in a list ----------
+// Opens its options instead of the browser's link preview. (Web apps on iPhone can't make a
+// haptic tap, so the menu itself is the feedback.)
+function quickMenu(e) {
+  return sheet(e.title || 'Untitled', (body, close) => {
+    const items = [
+      ['journal', 'Open', 'open'],
+      ['pin', e.pinned ? 'Unpin' : 'Pin to dashboard', 'pin'],
+      ['folder', 'Collections', 'collections'],
+      ['copy', 'Duplicate', 'duplicate'],
+      ...(e.type === 'checklist' ? [['check', 'Uncheck all', 'uncheck']] : []),
+      [e.hiddenFromOnThisDay ? 'eye' : 'eyeOff', e.hiddenFromOnThisDay ? 'Show in On This Day' : 'Hide from On This Day', 'hideOTD'],
+      ['trash', 'Move to Trash', 'trash'],
+    ];
+    body.innerHTML = `<div class="menu">${items.map(([ic, label, a]) => `<button class="menu-item ${a === 'trash' ? 'danger-text' : ''}" data-a="${a}">${icon(ic)}<span>${esc(label)}</span></button>`).join('')}</div>`;
+    const act = {
+      open: () => go('/entry/' + e.id),
+      pin: async () => { e.pinned = !e.pinned; await S.saveEntry(e, { touch: false }); toast(e.pinned ? 'Pinned' : 'Unpinned'); },
+      collections: () => entryCollections(e, null),
+      duplicate: () => menuHandlers.duplicate(e),
+      uncheck: async () => {
+        const d = document.createElement('div'); d.innerHTML = e.body;
+        const was = e.body;
+        d.querySelectorAll('li[data-checked]').forEach((li) => li.removeAttribute('data-checked'));
+        e.body = d.innerHTML; await S.saveEntry(e);
+        toast('Unchecked all', { label: 'Undo', run: async () => { e.body = was; await S.saveEntry(e); } });
+      },
+      hideOTD: () => menuHandlers.hideOTD(e),
+      trash: async () => {
+        await S.trashEntry(e.id);
+        toast('Moved to Trash', { label: 'Undo', run: async () => { await S.restoreEntry(e.id); toast('Restored'); } });
+      },
+    };
+    body.querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => { close(); act[b.dataset.a](); }));
+  });
+}
+(function longPress() {
+  let timer = null, startX = 0, startY = 0, fired = false;
+  const target = (ev) => ev.target.closest?.('a[href^="#/entry/"]:not(.body a)');
+  app.addEventListener('touchstart', (ev) => {
+    const a = target(ev); if (!a) return;
+    fired = false; startX = ev.touches[0].clientX; startY = ev.touches[0].clientY;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const e = S.state.entries.get(a.getAttribute('href').slice(8));
+      if (!e) return;
+      fired = true;
+      quickMenu(e);
+    }, 450);
+  }, { passive: true });
+  const cancel = (ev) => {
+    if (!timer) return;
+    if (ev?.type === 'touchmove') {
+      const t = ev.touches[0];
+      if (Math.abs(t.clientX - startX) < 10 && Math.abs(t.clientY - startY) < 10) return; // tiny wobble: still a hold
+    }
+    clearTimeout(timer); timer = null;
+  };
+  app.addEventListener('touchmove', cancel, { passive: true });
+  app.addEventListener('touchend', cancel);
+  app.addEventListener('touchcancel', cancel);
+  // After a hold, swallow the tap that follows so the entry doesn't also open.
+  // (The menu has opened under the finger by then, so catch the tap anywhere on the page.)
+  document.addEventListener('click', (ev) => { if (fired) { ev.preventDefault(); ev.stopPropagation(); fired = false; } }, true);
+  app.addEventListener('touchend', () => { if (fired) setTimeout(() => { fired = false; }, 600); });
+  // Laptop: right-click an entry for the same menu.
+  app.addEventListener('contextmenu', (ev) => {
+    const a = target(ev); if (!a) return;
+    ev.preventDefault();
+    const e = S.state.entries.get(a.getAttribute('href').slice(8));
+    if (e) quickMenu(e);
+  });
+})();
 
 // ---------- start ----------
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js').catch(() => {});

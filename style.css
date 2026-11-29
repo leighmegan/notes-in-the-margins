@@ -374,3 +374,5 @@ html.editing,html.editing body{overflow:hidden;height:100%;overscroll-behavior:n
 .body a[href^="#/entry/"]{color:var(--accent);text-decoration:none;background:color-mix(in srgb,var(--accent) 14%,transparent);padding:0 .25em;border-radius:5px}
 .backlinks{margin-top:2rem}
 .pick-list{max-height:50dvh;overflow-y:auto;margin-top:.5rem}
+/* press-and-hold on entries: no browser link preview or text selection */
+a[href^="#/entry/"]:not(.body a){-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
