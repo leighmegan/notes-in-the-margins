@@ -134,43 +134,22 @@ export function openEditor(root, entry, { onBack, onMenu }) {
       p.querySelector('[data-a=clr]')?.addEventListener('click', () => setEx('location', null));
     }
     if (openExtra === 'cycle') {
-      // Type the day. Day 1 also marks a period start, so later entries can suggest the right day.
-      const day = (iso) => { const d = new Date(iso); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5; };
-      const entryDay = day(entry.createdAt);
-      const d0 = new Date(entry.createdAt);
-      const entryISO = `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, '0')}-${String(d0.getDate()).padStart(2, '0')}T12:00:00`;
-      const starts = (state().cycleStarts || []).filter((st) => day(st) <= entryDay && day(st) !== entryDay).sort();
-      const last = starts[starts.length - 1];
-      const suggested = last ? entryDay - day(last) + 1 : null;
-      const showSuggest = suggested && suggested <= CONFIG.cycleSuggestMaxDays && suggested !== ex.cycle;
+      // Just a number you type. Nothing is predicted or filled in for you.
       p.innerHTML = `<div class="row">
-          <input class="input cycle-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" placeholder="Day" value="${ex.cycle || ''}" aria-label="Cycle day">
-          ${showSuggest ? `<button class="btn small" data-a="suggest">Day ${suggested}</button>` : ''}
+          <input class="input cycle-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" placeholder="0" value="${ex.cycle || ''}" aria-label="Cycle day">
           ${ex.cycle ? '<button class="btn small" data-a="clr">Clear</button>' : ''}
         </div>`;
       const inp = p.querySelector('input');
-      const setDay = async (n) => {
-        n = n > 0 ? Math.min(99, Math.round(n)) : null;
-        const others = (state().cycleStarts || []).filter((st) => day(st) !== entryDay);
-        const next = n === 1 ? [...others, entryISO].sort() : others;
-        if (next.length !== (state().cycleStarts || []).length || n === 1) { state().cycleStarts = next; await S.saveSettings(); }
-        setEx('cycle', n);
-      };
       // Save as you type; redraw only when you're done so the keyboard stays open.
       let t;
       inp.oninput = () => {
         inp.value = inp.value.replace(/\D/g, '').slice(0, 2);
         clearTimeout(t);
-        t = setTimeout(() => {
-          const n = +inp.value || null;
-          ex.cycle = n || undefined; if (!n) delete ex.cycle;
-          save(true);
-        }, 400);
+        t = setTimeout(() => { const n = +inp.value; if (n) ex.cycle = n; else delete ex.cycle; save(true); }, 400);
       };
-      inp.onchange = () => { clearTimeout(t); setDay(+inp.value); };
+      inp.onchange = () => { clearTimeout(t); setEx('cycle', +inp.value || null); };
       inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } };
-      p.querySelector('[data-a=suggest]')?.addEventListener('click', () => setDay(suggested));
-      p.querySelector('[data-a=clr]')?.addEventListener('click', () => setDay(0));
+      p.querySelector('[data-a=clr]')?.addEventListener('click', () => setEx('cycle', null));
     }
     if (openExtra === 'words') {
       p.innerHTML = `<div class="row"><span>${wordCount()} words</span><div class="grow"></div>

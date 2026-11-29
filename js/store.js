@@ -162,7 +162,7 @@ async function loadAll() {
     if (r.kind === 'entry') state.entries.set(obj.id, obj);
     else if (r.kind === 'template') state.templates.set(obj.id, obj);
     else if (r.kind === 'collection') state.collections.set(obj.id, obj);
-    else if (r.kind === 'settings') state.settings = { ...state.settings, ...obj };
+    else if (r.kind === 'settings') { state.settings = { ...state.settings, ...obj }; delete state.settings.cycleStarts; }
   }
   await purgeTrash();
   await pruneAllHistory();
