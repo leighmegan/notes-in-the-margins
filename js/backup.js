@@ -186,11 +186,16 @@ export async function planMerge(payload) {
       for (const c of conflicts) if (choices[c.local.id] === 'remote') await S.saveEntry(c.remote, { touch: false });
       else { c.local.updatedAt = new Date().toISOString(); await S.saveEntry(c.local, { touch: false }); }
       for (const id of removes) await S.destroyEntry(id);
+      for (const [id, at] of Object.entries(remoteTomb)) {
+        const c = S.state.collections.get(id);
+        if (c && c.updatedAt <= at) await S.deleteCollection(id);
+      }
       for (const t of payload.templates || []) {
         const lt = S.state.templates.get(t.id);
         if (!lt || t.updatedAt > lt.updatedAt) { S.state.templates.set(t.id, t); await S.saveTemplate(t); }
       }
       for (const c of payload.collections || []) {
+        if (localTomb[c.id]) continue;
         const lc = S.state.collections.get(c.id);
         if (!lc || c.updatedAt > lc.updatedAt) await S.saveCollection(c, { touch: false });
       }

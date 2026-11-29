@@ -52,6 +52,10 @@ export const CONFIG = {
       'bullets', 'numbers', 'body', 'underline', 'strike', 'highlight', 'link'],
   ],
 
+  // Collection icons and colors offered when you make or edit a collection.
+  collectionIcons: ['folder', 'book', 'heart', 'star', 'moon', 'sun', 'leaf', 'home', 'briefcase', 'plane', 'cart', 'music', 'bulb', 'camera', 'gift', 'coffee', 'paw', 'people', 'checklist', 'journal'],
+  collectionColors: ['#7FA7FF', '#7FB3A0', '#E3B66B', '#E58F8F', '#B79CF2', '#6CC5C9', '#A9B4CC'],
+
   // Colors. Dark mode is the deep navy look; light mode follows the phone setting.
   colors: {
     dark: {

@@ -14,7 +14,7 @@ const LABELS = {
 const WEATHER = { 0: 'Clear', 1: 'Mostly clear', 2: 'Partly cloudy', 3: 'Overcast', 45: 'Fog', 48: 'Fog', 51: 'Drizzle', 53: 'Drizzle', 55: 'Drizzle',
   61: 'Rain', 63: 'Rain', 65: 'Heavy rain', 71: 'Snow', 73: 'Snow', 75: 'Heavy snow', 80: 'Showers', 81: 'Showers', 82: 'Heavy showers', 95: 'Thunderstorm', 96: 'Thunderstorm', 99: 'Thunderstorm' };
 
-export function openEditor(root, entry, { onBack, onMenu }) {
+export function openEditor(root, entry, { onBack, onMenu, onCollections }) {
   let history = { steps: [], index: -1 };
   let saveTimer = null;
   let savedRange = null;
@@ -34,6 +34,7 @@ export function openEditor(root, entry, { onBack, onMenu }) {
       <div class="meta-line small soft"></div>
       <button class="meta-line2 small soft" hidden aria-label="Edit location and weather"></button>
       <div class="meta-extras small" hidden></div>
+      <button class="meta-cols small" hidden aria-label="Collections"></button>
       <div class="reusable-row"></div>
       <div class="body" contenteditable="true" spellcheck="true" aria-label="Entry text"></div>
     </div>
@@ -56,6 +57,7 @@ export function openEditor(root, entry, { onBack, onMenu }) {
     $('.meta-line').innerHTML = `<span class="meta-left">${esc(fmtDate(entry.createdAt))} · ${esc(S.timeLabel(entry.createdAt))}${entry.pinned ? ` · ${icon('pin', 14)} Pinned` : ''}${locked() ? ' · Read-only' : ''}</span>${state().showWordCount !== false ? '<span class="meta-words"></span>' : ''}`;
     updateWordCount();
     renderPlace();
+    renderCols();
     $('.reusable-row').innerHTML = entry.type === 'checklist' ? `
       <label class="switch"><input type="checkbox" ${entry.reusable ? 'checked' : ''}><span></span> Reusable checklist</label>
       ${entry.reusable ? '<button class="btn small" data-a="uncheck">Uncheck all</button>' : ''}` : '';
@@ -152,6 +154,15 @@ export function openEditor(root, entry, { onBack, onMenu }) {
     updateWordCount();
     renderPlace();
   }
+
+  // Collections this entry is in, as a quiet line. Tap to change.
+  function renderCols() {
+    const el = $('.meta-cols');
+    const names = (entry.collectionIds || []).map((id) => S.state.collections.get(id)?.name).filter(Boolean);
+    el.hidden = !names.length;
+    el.innerHTML = names.length ? `${icon('folder', 14)}<span>${esc(names.join(', '))}</span>` : '';
+  }
+  $('.meta-cols').onclick = () => onCollections?.(entry, api);
 
   // Location and weather: a plain line under the date, filled in automatically for new entries.
   function renderPlace() {
@@ -496,6 +507,7 @@ export function entryMenu(entry, api, handlers) {
   return sheet(entry.title || 'Entry options', (body, close) => {
     const items = [
       ['pin', entry.pinned ? 'Unpin' : 'Pin to dashboard', 'pin'],
+      ['folder', 'Collections', 'collections'],
       ['template', 'Insert template', 'insertTemplate'],
       ['template', 'Save as template', 'saveTemplate'],
       ['copy', 'Duplicate', 'duplicate'],

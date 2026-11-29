@@ -44,6 +44,8 @@ async function route() {
     case 'trash': return renderTrash();
     case 'settings': return renderSettings();
     case 'templates': return renderTemplates();
+    case 'collections': return renderCollections();
+    case 'collection': return renderCollection(arg);
     default: return renderDashboard();
   }
 }
@@ -66,7 +68,7 @@ function shell(active, title, content) {
     <div class="banner-slot"></div>
     <main class="content">${content}</main>
     <nav class="tabbar">
-      ${[['/', 'home', 'Home'], ['/browse', 'calendar', 'Browse'], ['/search', 'search', 'Search'], ['/settings', 'settings', 'Settings']]
+      ${[['/', 'home', 'Home'], ['/browse', 'calendar', 'Browse'], ['/collections', 'folder', 'Collections'], ['/search', 'search', 'Search'], ['/settings', 'settings', 'Settings']]
         .map(([p, ic, l]) => `<a href="#${p}" class="tab ${active === p ? 'on' : ''}">${icon(ic, 22)}<span>${l}</span></a>`).join('')}
     </nav>
   </div>`;
@@ -233,12 +235,14 @@ function pickFile(cb, accept = `.${CONFIG.backupExtension},.zip,application/octe
 function renderDashboard() {
   const pinned = S.liveEntries().filter((e) => e.pinned).sort(S.byNewest);
   // Recent = most recently edited, so an older entry you just reopened comes back to the front.
+  const pinnedCols = S.sortedCollections().filter((c) => c.pinned);
   const recent = S.liveEntries().sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1)).slice(0, CONFIG.recentCount);
   shell('/', CONFIG.appName, `
     <div class="cards2">
       <button class="bigcard" data-new="journal">${icon('journal', 28)}<span>New Entry</span></button>
       <button class="bigcard" data-new="checklist">${icon('checklist', 28)}<span>New Checklist</span></button>
     </div>
+    ${pinnedCols.length ? `<div class="colrow">${pinnedCols.map((c) => `<a class="colchip" href="#/collection/${c.id}">${collIcon(c, 16)}<span>${esc(c.name)}</span></a>`).join('')}</div>` : ''}
     ${recent.length ? `<h2 class="sec">Recent</h2><div class="hscroll">${recent.map(recentCard).join('')}</div>` : ''}
     ${pinned.length ? `<h2 class="sec">Pinned</h2><div class="list">${pinned.map((e) => row(e)).join('')}</div>` : ''}
   `);
@@ -271,6 +275,7 @@ function renderEntry(id) {
   editorApi = openEditor(app, entry, {
     onBack: () => { editorApi = null; history.length > 1 ? history.back() : go('/'); },
     onMenu: (e, api) => entryMenu(e, api, menuHandlers),
+    onCollections: (e, api) => entryCollections(e, api),
   });
   const coverBtn = h(`<button class="iconbtn" aria-label="Privacy cover">${icon('eyeOff')}</button>`);
   coverBtn.onclick = () => showCover();
@@ -278,6 +283,7 @@ function renderEntry(id) {
 }
 
 const menuHandlers = {
+  collections(e, api) { entryCollections(e, api); },
   async pin(e, api) { e.pinned = !e.pinned; await S.saveEntry(e); api.refresh(); toast(e.pinned ? 'Pinned' : 'Unpinned'); },
   async hideOTD(e) { e.hiddenFromOnThisDay = !e.hiddenFromOnThisDay; await S.saveEntry(e); toast(e.hiddenFromOnThisDay ? 'Hidden from On This Day' : 'Showing in On This Day'); },
   async insertTemplate(e, api) {
@@ -445,6 +451,142 @@ function calendarView(all) {
       ${sel.length ? `<div class="list">${sel.map((e) => row(e)).join('')}</div>` : '<p class="empty soft">No entries this day.</p>'}` : ''}`;
 }
 
+// ---------- collections ----------
+const collColor = (c) => c.color || CONFIG.collectionColors[0];
+const collIcon = (c, size = 20) => `<span class="cicon" style="color:${esc(collColor(c))}">${icon(c.icon || 'folder', size)}</span>`;
+
+function renderCollections() {
+  const list = S.sortedCollections();
+  shell('/collections', 'Collections', `
+    <button class="btn wide newcol" data-a="new">${icon('plus')} New collection</button>
+    ${list.length ? `<div class="colgrid">${list.map((c) => {
+      const n = S.collectionEntries(c.id).length;
+      return `<a class="colcard" href="#/collection/${c.id}">${collIcon(c, 24)}
+        <span class="cc-name">${esc(c.name)}${c.pinned ? ` <span class="faint">${icon('pin', 13)}</span>` : ''}</span>
+        <span class="small faint">${n} entr${n === 1 ? 'y' : 'ies'}</span></a>`;
+    }).join('')}</div>` : '<p class="empty soft">Group entries by person, project or anything else. Add an entry to a collection from its ⋯ menu.</p>'}`);
+  app.querySelector('[data-a=new]').onclick = async () => {
+    const r = await editCollection();
+    if (!r) return;
+    const c = { id: S.uid(), kind: 'collection', pinned: false, createdAt: S.nowISO(), schemaVersion: CONFIG.schemaVersion, ...r };
+    await S.saveCollection(c);
+    go('/collection/' + c.id);
+  };
+}
+
+function renderCollection(id) {
+  const c = S.state.collections.get(id);
+  if (!c) { toast('That collection no longer exists'); return go('/collections'); }
+  const list = S.collectionEntries(id);
+  shell('/collections', 'Collections', `
+    <a class="back-link small" href="#/collections">${icon('back', 16)} Collections</a>
+    <div class="colhead">${collIcon(c, 30)}<div class="grow"><h2>${esc(c.name)}</h2><span class="small faint">${list.length} entr${list.length === 1 ? 'y' : 'ies'}</span></div>
+      <button class="iconbtn" data-a="menu" aria-label="Collection options">${icon('more')}</button></div>
+    <div class="cards2 slim">
+      <button class="btn" data-new="journal">${icon('journal')} New entry</button>
+      <button class="btn" data-new="checklist">${icon('checklist')} New checklist</button>
+    </div>
+    ${list.length ? `<div class="list">${list.map((e) => row(e)).join('')}</div>` : '<p class="empty soft">Nothing here yet. New entries made here are added automatically.</p>'}`);
+  app.querySelectorAll('[data-new]').forEach((b) => (b.onclick = async () => {
+    const e = S.newEntry(b.dataset.new, { collectionIds: [id] });
+    await S.saveEntry(e, { touch: false });
+    go('/entry/' + e.id);
+  }));
+  app.querySelector('[data-a=menu]').onclick = () => sheet(c.name, (body, close) => {
+    body.innerHTML = `<div class="menu">
+      <button class="menu-item" data-m="pin">${icon('pin')}<span>${c.pinned ? 'Unpin from Home' : 'Pin to Home'}</span></button>
+      <button class="menu-item" data-m="edit">${icon('settings')}<span>Edit name and icon</span></button>
+      <button class="menu-item danger-text" data-m="del">${icon('trash')}<span>Delete collection</span></button></div>`;
+    body.querySelector('[data-m=pin]').onclick = async () => { close(); c.pinned = !c.pinned; await S.saveCollection(c); toast(c.pinned ? 'Pinned to Home' : 'Unpinned'); };
+    body.querySelector('[data-m=edit]').onclick = async () => {
+      close();
+      const r = await editCollection(c);
+      if (r) { Object.assign(c, r); await S.saveCollection(c); }
+    };
+    body.querySelector('[data-m=del]').onclick = async () => {
+      close();
+      const n = list.length;
+      const choices = [{ label: 'Delete collection, keep entries', value: 'keep' }];
+      if (n) choices.push({ label: `Delete and move its ${n} entr${n === 1 ? 'y' : 'ies'} to Trash`, value: 'trash', style: 'danger' });
+      choices.push({ label: 'Cancel', value: null });
+      const pick = await choiceDialog(`Delete “${c.name}”?`, n ? 'Entries in other collections stay there either way.' : 'This collection is empty.', choices);
+      if (!pick) return;
+      if (pick === 'trash') for (const e of list) await S.trashEntry(e.id);
+      await S.deleteCollection(id);
+      go('/collections');
+      toast(pick === 'trash' ? `Deleted. ${n} moved to Trash.` : 'Collection deleted');
+    };
+  });
+}
+
+// Name + icon + color. Resolves { name, icon, color } or null.
+function editCollection(c = {}) {
+  let pickIcon = c.icon || 'folder', pickColor = c.color || CONFIG.collectionColors[0];
+  return sheet(c.id ? 'Edit collection' : 'New collection', (body, close) => {
+    const draw = (name) => {
+      body.innerHTML = `<form class="stack"><input class="input" name="n" placeholder="Name" value="${esc(name)}" aria-label="Collection name" maxlength="60">
+        <div class="icongrid">${CONFIG.collectionIcons.map((ic) => `<button type="button" class="ig ${ic === pickIcon ? 'on' : ''}" data-ic="${ic}" aria-label="${ic}" style="color:${esc(pickColor)}">${icon(ic, 22)}</button>`).join('')}</div>
+        <div class="swatches">${CONFIG.collectionColors.map((col) => `<button type="button" class="sw ${col === pickColor ? 'on' : ''}" data-col="${col}" aria-label="Color ${col}" style="background:${col}"></button>`).join('')}</div>
+        <div class="row end"><button type="button" class="btn" data-a="c">Cancel</button><button class="btn primary">${c.id ? 'Save' : 'Create'}</button></div></form>`;
+      const inp = body.querySelector('[name=n]');
+      body.querySelectorAll('[data-ic]').forEach((b) => (b.onclick = () => { pickIcon = b.dataset.ic; draw(inp.value); }));
+      body.querySelectorAll('[data-col]').forEach((b) => (b.onclick = () => { pickColor = b.dataset.col; draw(inp.value); }));
+      body.querySelector('[data-a=c]').onclick = () => close(null);
+      body.querySelector('form').onsubmit = (e) => {
+        e.preventDefault();
+        const n = inp.value.trim();
+        if (!n) { inp.focus(); return toast('Give the collection a name'); }
+        close({ name: n, icon: pickIcon, color: pickColor });
+      };
+    };
+    draw(c.name || '');
+  });
+}
+
+// Add or remove an entry from collections (from its ⋯ menu or its collections line).
+function entryCollections(entry, api) {
+  return sheet('Collections', (body, close) => {
+    const draw = () => {
+      const list = S.sortedCollections();
+      body.innerHTML = `<div class="menu">${list.map((c) => `<label class="menu-item colpick">${collIcon(c, 20)}<span class="grow">${esc(c.name)}</span>
+          <input type="checkbox" data-c="${c.id}" ${entry.collectionIds?.includes(c.id) ? 'checked' : ''}></label>`).join('')}
+        <button class="menu-item" data-a="new">${icon('plus')}<span>New collection</span></button></div>
+        <div class="row end"><button class="btn" data-a="done">Done</button></div>`;
+      body.querySelectorAll('[data-c]').forEach((cb) => (cb.onchange = async () => {
+        const id = cb.dataset.c;
+        if (cb.checked) {
+          entry.collectionIds = [...new Set([...(entry.collectionIds || []), id])];
+          await S.saveEntry(entry);
+        } else {
+          const c = S.state.collections.get(id);
+          const pick = await choiceDialog(`Remove from “${c.name}”?`, 'Do you also want to move this entry to Trash?',
+            [{ label: 'Just remove from collection', value: 'remove' }, { label: 'Remove and move to Trash', value: 'trash', style: 'danger' }, { label: 'Cancel', value: null }]);
+          if (!pick) { cb.checked = true; return; }
+          entry.collectionIds = (entry.collectionIds || []).filter((x) => x !== id);
+          await S.saveEntry(entry);
+          if (pick === 'trash') {
+            close(); await S.trashEntry(entry.id); editorApi = null; go('/');
+            return toast('Moved to Trash', { label: 'Undo', run: async () => { await S.restoreEntry(entry.id); toast('Restored'); } });
+          }
+        }
+        api?.refresh();
+      }));
+      body.querySelector('[data-a=new]').onclick = async () => {
+        const r = await editCollection();
+        if (!r) return;
+        const c = { id: S.uid(), kind: 'collection', pinned: false, createdAt: S.nowISO(), schemaVersion: CONFIG.schemaVersion, ...r };
+        await S.saveCollection(c);
+        entry.collectionIds = [...(entry.collectionIds || []), c.id];
+        await S.saveEntry(entry);
+        api?.refresh();
+        draw();
+      };
+      body.querySelector('[data-a=done]').onclick = () => close();
+    };
+    draw();
+  });
+}
+
 // ---------- search ----------
 function renderSearch() {
   const years = [...new Set(S.liveEntries().map((e) => new Date(e.createdAt).getFullYear()))].sort((a, b) => b - a);
@@ -453,11 +595,13 @@ function renderSearch() {
     <div class="row filters">
       <select class="input" data-s="type"><option value="all">All types</option><option value="journal">Entries</option><option value="checklist">Checklists</option></select>
       <select class="input" data-s="year"><option value="all">All years</option>${years.map((y) => `<option>${y}</option>`).join('')}</select>
+      ${S.state.collections.size ? `<select class="input" data-s="col"><option value="all">All collections</option>${S.sortedCollections().map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select>` : ''}
     </div>
     <div class="results"></div>`);
   const inp = app.querySelector('.search-input');
   app.querySelector('[data-s=type]').value = searchState.type;
   app.querySelector('[data-s=year]').value = searchState.year;
+  if (app.querySelector('[data-s=col]')) app.querySelector('[data-s=col]').value = searchState.col || 'all';
   const runSearch = () => {
     const q = searchState.q.trim();
     const out = app.querySelector('.results');
@@ -466,6 +610,7 @@ function renderSearch() {
     const hits = S.liveEntries().filter((e) => {
       if (searchState.type !== 'all' && e.type !== searchState.type) return false;
       if (searchState.year !== 'all' && new Date(e.createdAt).getFullYear() !== +searchState.year) return false;
+      if (searchState.col && searchState.col !== 'all' && !e.collectionIds?.includes(searchState.col)) return false;
       const hay = [e.title, plainText(e.body), fmtDate(e.createdAt, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }),
         S.timeLabel(e.createdAt), ...Object.values(e.extras || {}).filter((v) => typeof v === 'string'), e.extras?.cycle ? `cycle day ${e.extras.cycle}` : ''].join(' ').toLowerCase();
       return words.every((w) => hay.includes(w));
@@ -586,7 +731,7 @@ async function renderSettings() {
       <a class="menu-item" href="#/trash">${icon('trash')}<span class="grow">Trash</span><span class="small faint">${S.trashedEntries().length || ''}</span></a>
       <button class="menu-item" data-a="share">${icon('share')}<span class="grow">Share this app</span></button>
     </div>
-    <p class="small faint center">${S.liveEntries().length} entries${est ? ` · ${(est.usage / 1048576).toFixed(1)} MB` : ''} · v1.9.3</p>
+    <p class="small faint center">${S.liveEntries().length} entries${est ? ` · ${(est.usage / 1048576).toFixed(1)} MB` : ''} · v2.0.0</p>
   `);
   app.querySelector('[data-a=method]').value = method;
 

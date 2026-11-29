@@ -196,6 +196,21 @@ export async function saveCollection(c, { touch = true } = {}) {
   emit('collections');
 }
 
+// Deleting a collection removes it from every entry. Entries themselves stay unless asked.
+export async function deleteCollection(id) {
+  state.collections.delete(id);
+  await db.del('records', id);
+  for (const e of state.entries.values()) {
+    if (e.collectionIds?.includes(id)) { e.collectionIds = e.collectionIds.filter((c) => c !== id); await saveEntry(e); }
+  }
+  const tomb = (await db.meta.get('tombstones')) || {};
+  tomb[id] = nowISO();
+  await db.meta.set('tombstones', tomb);
+  emit('collections');
+}
+export const collectionEntries = (id) => liveEntries().filter((e) => e.collectionIds?.includes(id)).sort(byNewest);
+export const sortedCollections = () => [...state.collections.values()].sort((a, b) => a.name.localeCompare(b.name));
+
 export async function deleteTemplate(id) {
   state.templates.delete(id);
   await db.del('records', id);
