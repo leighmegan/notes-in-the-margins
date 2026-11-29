@@ -893,10 +893,10 @@ async function renderSettings() {
       <div class="row"><span class="grow">Unlock cover with</span>
         <select class="input compact" data-a="method" aria-label="Unlock cover with">
           ${pk ? '<option value="faceid">Face ID</option>' : ''}
-          <option value="passphrase">Passphrase</option><option value="pin">PIN</option><option value="any">Any tap</option>
+          <option value="passphrase">Passphrase</option><option value="pin">Passcode</option><option value="any">Any tap</option>
         </select></div>
       <label class="switch"><input type="checkbox" data-a="autocover" ${autoCover ? 'checked' : ''}><span></span> Cover when leaving app</label>
-      <button class="btn wide" data-a="pin">${pinSet ? 'Change cover PIN' : 'Set cover PIN'}</button>
+      <button class="btn wide" data-a="pin">${pinSet ? 'Change cover passcode' : 'Set cover passcode'}</button>
       <button class="btn wide" data-a="chpass">Change passphrase</button>
       <button class="btn wide" data-a="lock">${icon('lock')} Lock now</button>
     </div>
@@ -920,7 +920,7 @@ async function renderSettings() {
       <a class="menu-item" href="#/trash">${icon('trash')}<span class="grow">Trash</span><span class="small faint">${S.trashedEntries().length || ''}</span></a>
       <button class="menu-item" data-a="share">${icon('share')}<span class="grow">Share this app</span></button>
     </div>
-    <p class="small faint center">${S.liveEntries().length} entries${est ? ` · ${(est.usage / 1048576).toFixed(1)} MB` : ''} · v2.4.1</p>
+    <p class="small faint center">${S.liveEntries().length} entries${est ? ` · ${(est.usage / 1048576).toFixed(1)} MB` : ''} · v2.5.0</p>
   `);
   app.querySelector('[data-a=method]').value = method;
 
@@ -1039,15 +1039,18 @@ async function renderSettings() {
   }));
 }
 
+// Cover passcode: a short word, numbers, or a mix (4–12 letters/numbers). Capitals don't
+// matter, so iPhone's auto-capital never gets in the way. Saved only as a salted hash.
+const normPass = (v) => v.trim().toLowerCase();
 async function setPin() {
-  const a = await promptDialog('Set a PIN', { label: '4 or more digits, for the privacy cover only', type: 'password', ok: 'Next' });
+  const a = await promptDialog('Set a cover passcode', { label: 'A short word, numbers, or both. 4 to 12 characters. Only for the privacy cover.', type: 'password', ok: 'Next' });
   if (!a) return false;
-  if (!/^\d{4,}$/.test(a)) { toast('Use 4 or more digits.'); return false; }
-  const b = await promptDialog('Type the PIN again', { type: 'password', ok: 'Save' });
-  if (a !== b) { toast('The PINs don’t match.'); return false; }
-  await db.meta.set('coverPin', await C.hashPin(a));
+  if (!/^[a-z0-9]{4,12}$/i.test(a.trim())) { toast('Use 4 to 12 letters or numbers, no spaces.'); return false; }
+  const b = await promptDialog('Type it again', { type: 'password', ok: 'Save' });
+  if (normPass(a) !== normPass(b || '')) { toast('Those don’t match.'); return false; }
+  await db.meta.set('coverPin', await C.hashPin(normPass(a)));
   await loadCoverPrefs();
-  toast('PIN saved');
+  toast('Passcode saved');
   return true;
 }
 
@@ -1134,16 +1137,16 @@ function showCover() {
   function showField(kind, note = '') {
     const pin = kind === 'pin';
     box.innerHTML = `<form>${note ? `<p class="cover-note">${esc(note)}</p>` : ''}<input type="text" name="username" value="margins" autocomplete="username" hidden>
-      <input class="input cover-input" type="password" ${pin ? 'inputmode="numeric" autocomplete="off"' : 'autocomplete="current-password" enterkeyhint="go"'}
-        placeholder="${pin ? 'PIN' : 'Passphrase'}" aria-label="${pin ? 'PIN' : 'Passphrase'}"><button class="sr-only" tabindex="-1">Unlock</button></form>`;
+      <input class="input cover-input" type="password" ${pin ? 'autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go"' : 'autocomplete="current-password" enterkeyhint="go"'}
+        placeholder="${pin ? 'Passcode' : 'Passphrase'}" aria-label="${pin ? 'Passcode' : 'Passphrase'}"><button class="sr-only" tabindex="-1">Unlock</button></form>`;
     const input = box.querySelector('.cover-input');
     input.focus(); // inside the tap, so the iPhone keyboard opens
     const check = async () => {
       const v = input.value;
-      if (pin) { const saved = await db.meta.get('coverPin'); return !!saved && (await C.hashPin(v, saved.salt)).hash === saved.hash; }
+      if (pin) { const saved = await db.meta.get('coverPin'); return !!saved && (await C.hashPin(normPass(v), saved.salt)).hash === saved.hash; }
       return S.verifyPassphrase(v);
     };
-    // PIN unlocks as soon as the right digits are typed; passphrase on Go/Enter.
+    // The passcode unlocks as soon as it's typed right; the passphrase on Go/Enter.
     if (pin) input.addEventListener('input', async () => { if (input.value.length >= 4 && (await check())) clear(); });
     box.querySelector('form').onsubmit = async (ev) => {
       ev.preventDefault();
