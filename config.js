@@ -49,7 +49,7 @@ export const CONFIG = {
   toolbar: [
     // One row that scrolls sideways. The first nine show without scrolling on an iPhone.
     ['indent', 'outdent', 'checklist', 'bold', 'italic', 'heading', 'subheading', 'undo', 'redo',
-      'bullets', 'numbers', 'body', 'underline', 'strike', 'highlight', 'link'],
+      'entrylink', 'bullets', 'numbers', 'body', 'underline', 'strike', 'highlight', 'link'],
   ],
 
   // Collection icons and colors offered when you make or edit a collection.

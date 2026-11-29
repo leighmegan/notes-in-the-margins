@@ -45,7 +45,7 @@ async function route() {
     case 'settings': return renderSettings();
     case 'templates': return renderTemplates();
     case 'collections': return renderCollections();
-    case 'open': return renderOpenItems();
+    case 'open': case 'checklists': return renderChecklists();
     case 'collection': return renderCollection(arg);
     default: return renderDashboard();
   }
@@ -65,11 +65,12 @@ function shell(active, title, content) {
   app.innerHTML = `
   <div class="screen">
     <header class="topbar"><h1 class="app-title">${esc(title)}</h1><div class="grow"></div>
-      <button class="iconbtn" data-a="cover" aria-label="Privacy cover">${icon('eyeOff')}</button></header>
+      <button class="iconbtn" data-a="cover" aria-label="Privacy cover">${icon('eyeOff')}</button>
+      <a class="iconbtn ${active === '/settings' ? 'on' : ''}" href="#/settings" aria-label="Settings">${icon('settings')}</a></header>
     <div class="banner-slot"></div>
     <main class="content">${content}</main>
     <nav class="tabbar">
-      ${[['/', 'home', 'Home'], ['/browse', 'calendar', 'Browse'], ['/collections', 'folder', 'Collections'], ['/search', 'search', 'Search'], ['/settings', 'settings', 'Settings']]
+      ${[['/', 'home', 'Home'], ['/browse', 'calendar', 'Browse'], ['/checklists', 'checklist', 'Checklists'], ['/collections', 'folder', 'Collections'], ['/search', 'search', 'Search']]
         .map(([p, ic, l]) => `<a href="#${p}" class="tab ${active === p ? 'on' : ''}">${icon(ic, 22)}<span>${l}</span></a>`).join('')}
     </nav>
   </div>`;
@@ -80,7 +81,17 @@ function shell(active, title, content) {
 // Kept in memory so the banner draws in the same frame as the page (no jump when it appears).
 let lastBackupAt = null;
 async function refreshBackupInfo() { lastBackupAt = await db.meta.get('lastBackupAt'); }
-S.onChange((what) => { if (what === 'unlock') refreshBackupInfo(); });
+S.onChange((what) => { if (what === 'unlock') { refreshBackupInfo(); addStarterTemplates(); } });
+
+// Two starter templates, added once. Delete them in Settings → Templates if they don't fit.
+async function addStarterTemplates() {
+  if (S.state.settings.starterTemplates) return;
+  S.state.settings.starterTemplates = true;
+  await S.saveSettings();
+  const t = (name, type, body) => S.saveTemplate({ id: S.uid(), kind: 'template', name, type, body, createdAt: S.nowISO() });
+  await t('Class log', 'journal', '<h3>Class</h3><p>Style and instructor: </p><h3>What we worked on</h3><ul><li><br></li></ul><h3>What clicked</h3><ul><li><br></li></ul><h3>What was hard</h3><ul><li><br></li></ul><h3>Try next time</h3><ul class="checklist"><li><br></li></ul><h3>How my body felt</h3><p><br></p>');
+  await t('House project log', 'journal', '<h3>Project</h3><p><br></p><h3>Done today</h3><ul class="checklist"><li><br></li></ul><h3>Cost</h3><p>Materials: $ · Labor: $</p><h3>Problems or surprises</h3><p><br></p><h3>Next steps</h3><ul class="checklist"><li><br></li></ul>');
+}
 
 function backupBanner(slot) {
   if (isIOS && !isStandalone) {
@@ -237,9 +248,9 @@ function renderDashboard() {
   const pinned = S.liveEntries().filter((e) => e.pinned).sort(S.byNewest);
   // Recent = most recently edited, so an older entry you just reopened comes back to the front.
   const pinnedCols = S.sortedCollections().filter((c) => c.pinned);
-  const recent = S.liveEntries().sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1)).slice(0, CONFIG.recentCount);
-  const myLists = S.liveEntries().filter((e) => e.type === 'checklist' && e.reusable).sort((a, b) => (a.title || '').localeCompare(b.title || ''));
-  const openCount = openItems().reduce((n, g) => n + g.items.length, 0);
+  const byEdit = (a, b) => (a.updatedAt < b.updatedAt ? 1 : -1);
+  const recent = S.liveEntries().filter((e) => e.type === 'journal').sort(byEdit).slice(0, CONFIG.recentCount);
+  const recentLists = S.liveEntries().filter((e) => e.type === 'checklist').sort(byEdit).slice(0, CONFIG.recentCount);
   const otd = onThisDay();
   shell('/', CONFIG.appName, `
     <div class="cards2">
@@ -248,12 +259,11 @@ function renderDashboard() {
     </div>
     ${pinnedCols.length ? `<div class="colrow">${pinnedCols.map((c) => `<a class="colchip" href="#/collection/${c.id}">${collIcon(c, 16)}<span>${esc(c.name)}</span></a>`).join('')}</div>` : ''}
     <div class="quiet-lines">
-      ${openCount ? `<a class="quiet" href="#/open">${icon('checklist', 16)}<span class="grow">${openCount} open checklist item${openCount === 1 ? '' : 's'}</span>${icon('chevR', 16)}</a>` : ''}
       ${otd.all.length ? `<button class="quiet" data-a="otd" aria-expanded="${otdOpen}">${icon('restore', 16)}<span class="grow">On this day: ${otd.shown.length ? `${otd.shown.length} entr${otd.shown.length === 1 ? 'y' : 'ies'} from past years` : 'only hidden entries'}</span>${icon(otdOpen ? 'chevL' : 'chevR', 16)}</button>
         ${otdOpen ? otdPanel(otd) : ''}` : ''}
     </div>
-    ${myLists.length ? `<h2 class="sec">My lists</h2><div class="colrow lists">${myLists.map((e) => `<a class="colchip" href="#/entry/${e.id}">${icon('checklist', 16)}<span>${esc(e.title || 'Untitled list')}</span></a>`).join('')}</div>` : ''}
-    ${recent.length ? `<h2 class="sec">Recent</h2><div class="hscroll">${recent.map(recentCard).join('')}</div>` : ''}
+    ${recent.length ? `<h2 class="sec">Recent entries</h2><div class="hscroll">${recent.map(recentCard).join('')}</div>` : ''}
+    ${recentLists.length ? `<h2 class="sec">Recent checklists</h2><div class="hscroll">${recentLists.map(recentCard).join('')}</div>` : ''}
     ${pinned.length ? `<h2 class="sec">Pinned</h2><div class="list">${pinned.map((e) => row(e)).join('')}</div>` : ''}
   `);
   app.querySelectorAll('[data-new]').forEach((b) => (b.onclick = async () => {
@@ -318,14 +328,21 @@ async function setItemChecked(entry, idx, checked) {
   entry.body = d.innerHTML;
   await S.saveEntry(entry);
 }
-function renderOpenItems() {
-  const groups = openItems();
-  shell('/', 'Open items', `
-    <a class="back-link small" href="#/">${icon('back', 16)} Home</a>
+// Checklists tab: open items first (newest list first, grouped by list), then every checklist.
+function renderChecklists() {
+  const groups = openItems().sort((a, b) => (a.entry.updatedAt < b.entry.updatedAt ? 1 : -1));
+  const lists = S.liveEntries().filter((e) => e.type === 'checklist').sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
+  const reusable = lists.filter((e) => e.reusable), oneTime = lists.filter((e) => !e.reusable);
+  shell('/checklists', 'Checklists', `
+    <button class="btn wide newcol" data-new="checklist">${icon('plus')} New checklist</button>
+    <h2 class="sec">Open items</h2>
     ${groups.length ? groups.map((g) => `<section class="og">
       <a class="og-title" href="#/entry/${g.entry.id}">${icon(g.entry.type === 'checklist' ? 'checklist' : 'journal', 16)}<span>${esc(g.entry.title || 'Untitled')}</span>${g.entry.reusable ? '<span class="tag">Reusable</span>' : ''}</a>
       <div class="list">${g.items.map((it) => `<label class="oi" style="padding-left:${0.9 + it.depth * 1.4}rem"><input type="checkbox" data-e="${g.entry.id}" data-i="${it.idx}"><span>${esc(it.text)}</span></label>`).join('')}</div>
-    </section>`).join('') : '<p class="empty soft">Everything is checked off.</p>'}`);
+    </section>`).join('') : '<p class="empty soft">Everything is checked off.</p>'}
+    ${reusable.length ? `<h2 class="sec">Reusable lists</h2><div class="list">${reusable.map((e) => row(e)).join('')}</div>` : ''}
+    ${oneTime.length ? `<h2 class="sec">All checklists</h2><div class="list">${oneTime.map((e) => row(e)).join('')}</div>` : ''}`);
+  app.querySelector('[data-new]').onclick = async () => { const e = S.newEntry('checklist'); await S.saveEntry(e, { touch: false }); go('/entry/' + e.id); };
   app.querySelectorAll('.oi input').forEach((cb) => (cb.onchange = async () => {
     const e = S.state.entries.get(cb.dataset.e), i = +cb.dataset.i;
     cb.closest('.oi').classList.add('done');
@@ -357,6 +374,11 @@ function renderEntry(id) {
     onBack: () => { editorApi = null; history.length > 1 ? history.back() : go('/'); },
     onMenu: (e, api) => entryMenu(e, api, menuHandlers),
     onCollections: (e, api) => entryCollections(e, api),
+    onOpenEntry: async (id) => {
+      if (!S.state.entries.get(id) || S.state.entries.get(id).deletedAt) return toast('That entry is in Trash or was deleted');
+      if (editorApi) { await editorApi.flushAndLeave(); editorApi = null; }
+      go('/entry/' + id);
+    },
   });
   const coverBtn = h(`<button class="iconbtn" aria-label="Privacy cover">${icon('eyeOff')}</button>`);
   coverBtn.onclick = () => showCover();
@@ -405,9 +427,10 @@ const menuHandlers = {
 function renderBrowse() {
   const all = S.liveEntries().filter((e) => browseFilter === 'all' || e.type === browseFilter).sort(S.byNewest);
   const top = `
-    <div class="seg">${['calendar', 'list'].map((m) => `<button class="${browseMode === m ? 'on' : ''}" data-m="${m}">${m === 'list' ? 'List' : 'Calendar'}</button>`).join('')}</div>
+    <div class="seg">${[['calendar', 'Calendar'], ['list', 'List'], ['patterns', 'Patterns']].map(([m, l]) => `<button class="${browseMode === m ? 'on' : ''}" data-m="${m}">${l}</button>`).join('')}</div>
     <div class="chips filter">${[['all', 'All'], ['journal', 'Entries'], ['checklist', 'Checklists']].map(([k, l]) =>
       `<button class="chip pick ${browseFilter === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')}</div>`;
+  if (browseMode === 'patterns') return renderPatterns();
   shell('/browse', 'Browse', top + (browseMode === 'list' ? listView(all) : '<div class="cal-wrap"></div>'));
   app.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => { browseMode = b.dataset.m; renderBrowse(); }));
   app.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { browseFilter = b.dataset.f; renderBrowse(); }));
@@ -668,6 +691,50 @@ function entryCollections(entry, api) {
   });
 }
 
+// ---------- patterns: mood and cycle day ----------
+// Shows what you wrote at a point in your cycle and which moods come up then. No predictions.
+let pat = { from: null, to: null };
+function renderPatterns() {
+  const entries = S.liveEntries().filter((e) => e.type === 'journal');
+  const withCycle = entries.filter((e) => e.extras?.cycle);
+  const maxDay = Math.max(28, ...withCycle.map((e) => e.extras.cycle));
+  const perDay = new Map();
+  withCycle.forEach((e) => perDay.set(e.extras.cycle, (perDay.get(e.extras.cycle) || 0) + 1));
+  const peak = Math.max(1, ...perDay.values());
+  const has = pat.from != null;
+  const lo = has ? Math.min(pat.from, pat.to ?? pat.from) : null, hi = has ? Math.max(pat.from, pat.to ?? pat.from) : null;
+  const picked = has ? withCycle.filter((e) => e.extras.cycle >= lo && e.extras.cycle <= hi).sort(S.byNewest) : [];
+  const moodCounts = (list) => { const m = new Map(); list.forEach((e) => e.extras?.mood && m.set(e.extras.mood, (m.get(e.extras.mood) || 0) + 1)); return [...m].sort((a, b) => b[1] - a[1]); };
+  const moodsHere = moodCounts(picked), moodsAll = moodCounts(entries);
+  const chips = (list) => list.map(([w, n]) => `<span class="chip">${esc(w)} <b>${n}</b></span>`).join('');
+  const days = Array.from({ length: maxDay }, (_, i) => i + 1);
+  shell('/browse', 'Browse', `
+    <div class="seg">${[['calendar', 'Calendar'], ['list', 'List'], ['patterns', 'Patterns']].map(([m, l]) => `<button class="${browseMode === m ? 'on' : ''}" data-m="${m}">${l}</button>`).join('')}</div>
+    ${withCycle.length ? `
+      <h2 class="sec">Cycle day</h2>
+      <p class="small soft">Tap a day, or tap two days for a stretch. Darker squares mean more entries.</p>
+      <div class="cyc">${days.map((d) => {
+        const n = perDay.get(d) || 0;
+        const inR = has && d >= lo && d <= hi;
+        return `<button class="cd ${inR ? 'on' : ''}" data-d="${d}" style="--a:${n ? 0.25 + 0.75 * (n / peak) : 0}" aria-label="Day ${d}, ${n} entr${n === 1 ? 'y' : 'ies'}">${d}</button>`;
+      }).join('')}</div>
+      ${has ? `<div class="row"><span class="grow"><b>${lo === hi ? `Day ${lo}` : `Days ${lo}–${hi}`}</b> · ${picked.length} entr${picked.length === 1 ? 'y' : 'ies'}</span><button class="btn small" data-a="clear">Clear</button></div>
+        ${moodsHere.length ? `<div class="chips pat-moods">${chips(moodsHere)}</div>` : '<p class="small faint">No moods recorded in these entries.</p>'}
+        ${picked.length ? `<div class="list">${picked.map((e) => row(e)).join('')}</div>` : ''}` : ''}`
+    : '<p class="empty soft">Add a cycle day to journal entries (tap + Cycle day under the date) and they’ll collect here.</p>'}
+    <h2 class="sec">Moods overall</h2>
+    ${moodsAll.length ? `<div class="chips pat-moods">${chips(moodsAll)}</div>` : '<p class="small faint">No moods recorded yet.</p>'}
+  `);
+  app.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => { browseMode = b.dataset.m; renderBrowse(); }));
+  app.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => {
+    const d = +b.dataset.d;
+    if (pat.from == null || pat.to != null) pat = { from: d, to: null };
+    else pat.to = d;
+    renderPatterns();
+  }));
+  app.querySelector('[data-a=clear]')?.addEventListener('click', () => { pat = { from: null, to: null }; renderPatterns(); });
+}
+
 // ---------- search ----------
 function renderSearch() {
   const years = [...new Set(S.liveEntries().map((e) => new Date(e.createdAt).getFullYear()))].sort((a, b) => b - a);
@@ -815,7 +882,7 @@ async function renderSettings() {
       <a class="menu-item" href="#/trash">${icon('trash')}<span class="grow">Trash</span><span class="small faint">${S.trashedEntries().length || ''}</span></a>
       <button class="menu-item" data-a="share">${icon('share')}<span class="grow">Share this app</span></button>
     </div>
-    <p class="small faint center">${S.liveEntries().length} entries${est ? ` · ${(est.usage / 1048576).toFixed(1)} MB` : ''} · v2.1.0</p>
+    <p class="small faint center">${S.liveEntries().length} entries${est ? ` · ${(est.usage / 1048576).toFixed(1)} MB` : ''} · v2.2.0</p>
   `);
   app.querySelector('[data-a=method]').value = method;
 

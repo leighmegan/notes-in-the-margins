@@ -39,11 +39,11 @@ function copyChildren(from, to) {
     for (const attr of ALLOWED[tag]) {
       const v = n.getAttribute(attr);
       if (v == null) continue;
-      if (attr === 'href' && !/^(https?:|mailto:|tel:)/i.test(v)) continue;
+      if (attr === 'href' && !/^(https?:|mailto:|tel:)/i.test(v) && !/^#\/entry\/[\w-]+$/.test(v)) continue;
       if (attr === 'class' && v !== 'checklist') continue;
       e.setAttribute(attr, v);
     }
-    if (tag === 'A') { e.setAttribute('target', '_blank'); e.setAttribute('rel', 'noopener'); }
+    if (tag === 'A' && !e.getAttribute('href')?.startsWith('#/entry/')) { e.setAttribute('target', '_blank'); e.setAttribute('rel', 'noopener'); }
     to.appendChild(e);
     copyChildren(n, e);
   }

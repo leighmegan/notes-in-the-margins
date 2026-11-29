@@ -362,3 +362,15 @@ html.editing,html.editing body{overflow:hidden;height:100%;overscroll-behavior:n
 .editor.locked .body{cursor:default}
 .colrow.lists{margin-top:0}
 .lock-bar .btn{white-space:nowrap;flex:none}
+.topbar a.iconbtn.on{color:var(--accent)}
+.tab{min-width:0;flex:1}
+/* patterns */
+.cyc{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin:.4rem 0 .8rem}
+.cd{aspect-ratio:1;border:0;border-radius:8px;font-size:.8rem;color:var(--text);cursor:pointer;background:color-mix(in srgb,var(--accent) calc(var(--a) * 70%),var(--surface))}
+.cd.on{outline:2px solid var(--text);outline-offset:-2px}
+.pat-moods{margin:.3rem 0 .8rem}
+.pat-moods b{color:var(--text);font-weight:600}
+/* links between entries */
+.body a[href^="#/entry/"]{color:var(--accent);text-decoration:none;background:color-mix(in srgb,var(--accent) 14%,transparent);padding:0 .25em;border-radius:5px}
+.backlinks{margin-top:2rem}
+.pick-list{max-height:50dvh;overflow-y:auto;margin-top:.5rem}

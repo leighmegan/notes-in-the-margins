@@ -8,13 +8,13 @@ import { esc, h, sheet, promptDialog, confirmDialog, toast, fmtDate, plainText, 
 const LABELS = {
   bold: 'Bold', italic: 'Italic', underline: 'Underline', strike: 'Strikethrough', highlight: 'Highlight', link: 'Link',
   heading: 'Heading', subheading: 'Subheading', body: 'Body text', bullets: 'Bulleted list', numbers: 'Numbered list',
-  checklist: 'Checklist', indent: 'Indent', outdent: 'Unindent', undo: 'Undo', redo: 'Redo',
+  checklist: 'Checklist', indent: 'Indent', outdent: 'Unindent', undo: 'Undo', redo: 'Redo', entrylink: 'Link to another entry',
 };
 
 const WEATHER = { 0: 'Clear', 1: 'Mostly clear', 2: 'Partly cloudy', 3: 'Overcast', 45: 'Fog', 48: 'Fog', 51: 'Drizzle', 53: 'Drizzle', 55: 'Drizzle',
   61: 'Rain', 63: 'Rain', 65: 'Heavy rain', 71: 'Snow', 73: 'Snow', 75: 'Heavy snow', 80: 'Showers', 81: 'Showers', 82: 'Heavy showers', 95: 'Thunderstorm', 96: 'Thunderstorm', 99: 'Thunderstorm' };
 
-export function openEditor(root, entry, { onBack, onMenu, onCollections }) {
+export function openEditor(root, entry, { onBack, onMenu, onCollections, onOpenEntry }) {
   let history = { steps: [], index: -1 };
   let saveTimer = null;
   let savedRange = null;
@@ -38,6 +38,7 @@ export function openEditor(root, entry, { onBack, onMenu, onCollections }) {
       <button class="meta-cols small" hidden aria-label="Collections"></button>
       <div class="reusable-row"></div>
       <div class="body" contenteditable="true" spellcheck="true" aria-label="Entry text"></div>
+      <div class="backlinks"></div>
     </div>
     <div class="dock">
       <div class="toolbar">${CONFIG.toolbar.map((row) => `<div class="tb-row">${row.map((c) =>
@@ -172,6 +173,36 @@ export function openEditor(root, entry, { onBack, onMenu, onCollections }) {
     renderPlace();
   }
 
+  // Link to another entry: pick it from a searchable list (no special typing to remember).
+  function pickEntry() {
+    return sheet('Link to an entry', (b, close) => {
+      b.innerHTML = `<input class="input" type="search" placeholder="Search titles" aria-label="Search entries"><div class="menu pick-list"></div>`;
+      const inp = b.querySelector('input'), out = b.querySelector('.pick-list');
+      const draw = () => {
+        const q = inp.value.trim().toLowerCase();
+        const list = S.liveEntries().filter((e) => e.id !== entry.id && (!q || (e.title || '').toLowerCase().includes(q))).sort(S.byNewest).slice(0, 40);
+        out.innerHTML = list.length ? list.map((e) => `<button class="menu-item" data-id="${e.id}">${icon(e.type === 'checklist' ? 'checklist' : 'journal', 18)}<span class="grow">${esc(e.title || 'Untitled')}</span><span class="small faint">${esc(fmtDate(e.createdAt, { month: 'short', day: 'numeric', year: '2-digit' }))}</span></button>`).join('') : '<p class="small faint">No matching entries.</p>';
+        out.querySelectorAll('[data-id]').forEach((x) => (x.onclick = () => close(S.state.entries.get(x.dataset.id))));
+      };
+      inp.oninput = draw; draw();
+      setTimeout(() => inp.focus(), 50);
+    });
+  }
+  // "Linked from": every entry that links here.
+  function renderBacklinks() {
+    const from = S.liveEntries().filter((e) => e.id !== entry.id && e.body.includes(`#/entry/${entry.id}"`)).sort(S.byNewest);
+    $('.backlinks').innerHTML = from.length ? `<h2 class="sec">Linked from</h2><div class="list">${from.map((e) =>
+      `<a class="row-item" href="#/entry/${e.id}">${icon(e.type === 'checklist' ? 'checklist' : 'journal', 18)}<span class="ri-main"><span class="ri-title">${esc(e.title || 'Untitled')}</span><span class="ri-sub small soft">${esc(fmtDate(e.createdAt))}</span></span></a>`).join('')}</div>` : '';
+    $('.backlinks').querySelectorAll('a').forEach((a) => (a.onclick = (ev) => { ev.preventDefault(); onOpenEntry?.(a.getAttribute('href').slice(8)); }));
+  }
+  // Tapping a link to another entry opens it.
+  body.addEventListener('click', (ev) => {
+    const a = ev.target.closest?.('a[href^="#/entry/"]');
+    if (!a) return;
+    ev.preventDefault();
+    onOpenEntry?.(a.getAttribute('href').slice(8));
+  });
+
   // Collections this entry is in, as a quiet line. Tap to change.
   function renderCols() {
     const el = $('.meta-cols');
@@ -265,9 +296,11 @@ export function openEditor(root, entry, { onBack, onMenu, onCollections }) {
     const sel = getSelection();
     if (sel.rangeCount && body.contains(sel.anchorNode)) savedRange = sel.getRangeAt(0).cloneRange();
   }
+  // Put the caret back where it was before a dialog took focus (focusing alone jumps to the start).
   function restoreRange() {
+    const wasHere = document.activeElement === body && body.contains(getSelection().anchorNode);
     if (document.activeElement !== body) body.focus();
-    if (savedRange && !body.contains(getSelection().anchorNode)) { const s = getSelection(); s.removeAllRanges(); s.addRange(savedRange); }
+    if (savedRange && !wasHere) { const s = getSelection(); s.removeAllRanges(); s.addRange(savedRange); }
   }
   const closest = (sel) => {
     const n = getSelection().anchorNode;
@@ -311,6 +344,14 @@ export function openEditor(root, entry, { onBack, onMenu, onCollections }) {
         if (ul?.classList.contains('checklist')) { exec('insertUnorderedList'); }
         else if (ul) ul.classList.add('checklist');
         else { exec('insertUnorderedList'); closest('ul')?.classList.add('checklist'); }
+        break;
+      }
+      case 'entrylink': {
+        rememberRange();
+        const target = await pickEntry();
+        restoreRange();
+        if (!target) return;
+        exec('insertHTML', `<a href="#/entry/${target.id}">${esc(target.title || 'Untitled')}</a>&nbsp;`);
         break;
       }
       case 'indent': exec('indent'); break;
@@ -523,7 +564,7 @@ export function openEditor(root, entry, { onBack, onMenu, onCollections }) {
     if (!history.steps.length) { history.steps.push({ t: Date.now(), html: entry.body, title: entry.title }); history.index = 0; }
   });
 
-  renderMeta(); renderExtras();
+  renderMeta(); renderExtras(); renderBacklinks();
   applyLock();
   autoPlace();
   if (!entry.title && !plainText(entry.body) && !locked()) title.focus();
