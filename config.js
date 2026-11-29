@@ -74,5 +74,6 @@ export const CONFIG = {
   bulletMarker: '–',
 
   // Font sizes (system font throughout).
-  fontSizes: { heading: '1.45rem', subheading: '1.15rem', body: '1rem' },
+  // Title > Heading > Subheading > body, each a clear step smaller.
+  fontSizes: { title: '1.5rem', heading: '1.22rem', subheading: '1.06rem', body: '1rem' },
 };

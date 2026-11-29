@@ -1,6 +1,6 @@
 // Offline support. App files load from the network when online (so updates arrive right away)
 // and from the cache when offline. Bump VERSION whenever any app file changes.
-const VERSION = 'margins-v2.5.0';
+const VERSION = 'margins-v2.5.1';
 const FILES = [
   './', './index.html', './style.css', './config.js', './manifest.webmanifest',
   './js/app.js', './js/store.js', './js/db.js', './js/crypto.js', './js/editor.js', './js/sanitize.js',

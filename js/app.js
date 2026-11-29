@@ -23,7 +23,7 @@ let searchState = { q: '', type: 'all', year: 'all' };
 (function applyTheme() {
   const css = (o) => Object.entries(o).map(([k, v]) => `--${k}:${v};`).join('');
   const st = document.createElement('style');
-  st.textContent = `:root{${css(CONFIG.colors.light)}--fs-h:${CONFIG.fontSizes.heading};--fs-sh:${CONFIG.fontSizes.subheading};--fs-b:${CONFIG.fontSizes.body};--bullet:${JSON.stringify(CONFIG.bulletMarker + '  ')}}
+  st.textContent = `:root{${css(CONFIG.colors.light)}--fs-t:${CONFIG.fontSizes.title};--fs-h:${CONFIG.fontSizes.heading};--fs-sh:${CONFIG.fontSizes.subheading};--fs-b:${CONFIG.fontSizes.body};--bullet:${JSON.stringify(CONFIG.bulletMarker)}}
     @media (prefers-color-scheme: dark){:root{${css(CONFIG.colors.dark)}}}`;
   document.head.appendChild(st);
   document.title = CONFIG.appName;
@@ -920,7 +920,7 @@ async function renderSettings() {
       <a class="menu-item" href="#/trash">${icon('trash')}<span class="grow">Trash</span><span class="small faint">${S.trashedEntries().length || ''}</span></a>
       <button class="menu-item" data-a="share">${icon('share')}<span class="grow">Share this app</span></button>
     </div>
-    <p class="small faint center">${S.liveEntries().length} entries${est ? ` · ${(est.usage / 1048576).toFixed(1)} MB` : ''} · v2.5.0</p>
+    <p class="small faint center">${S.liveEntries().length} entries${est ? ` · ${(est.usage / 1048576).toFixed(1)} MB` : ''} · v2.5.1</p>
   `);
   app.querySelector('[data-a=method]').value = method;
 

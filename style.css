@@ -376,6 +376,12 @@ html.editing,html.editing body{overflow:hidden;height:100%;overscroll-behavior:n
 .pick-list{max-height:50dvh;overflow-y:auto;margin-top:.5rem}
 /* press-and-hold on entries: no browser link preview or text selection */
 a[href^="#/entry/"]:not(.body a){-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
-/* bulleted lists use a dash (set in config.js → bulletMarker) */
-.body ul:not(.checklist)>li::marker{content:var(--bullet);color:var(--textSoft)}
-.body ul:not(.checklist){padding-left:1.25rem}
+/* bulleted lists use a dash (config.js → bulletMarker). Drawn with ::before because iPhone
+   Safari ignores custom ::marker text. */
+.body ul:not(.checklist){list-style:none;padding-left:1.3rem}
+.body ul:not(.checklist)>li{position:relative}
+.body ul:not(.checklist)>li::before{content:var(--bullet);position:absolute;left:-1.2rem;color:var(--textSoft)}
+/* heading sizes: title biggest, then heading, then subheading */
+.title-input{font-size:var(--fs-t)}
+.body h2{font-size:var(--fs-h);font-weight:650;margin:1rem 0 .35rem}
+.body h3{font-size:var(--fs-sh);font-weight:600;margin:.85rem 0 .3rem}
