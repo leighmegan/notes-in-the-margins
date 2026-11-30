@@ -116,7 +116,8 @@ details.year>summary::-webkit-details-marker{display:none}
 .reusable-row:empty{display:none}
 .extras-chips{display:flex;flex-wrap:wrap;gap:.35rem;margin:.25rem 0 .5rem}
 .extras-chips:empty{display:none}
-.saved{min-width:3rem;text-align:right}
+.saved{text-align:right}
+.saved:not(:empty){color:var(--danger);cursor:pointer;opacity:1}
 .body{outline:none;min-height:50vh;font-size:var(--fs-b);line-height:1.6;word-wrap:break-word}
 .body p{margin:0 0 .5rem}
 .body h2{font-size:var(--fs-h);margin:1rem 0 .4rem}

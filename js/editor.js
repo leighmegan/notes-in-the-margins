@@ -152,7 +152,6 @@ export function openEditor(root, entry, { onBack, onMenu, onCollections, onOpenE
   function snapshot() { return { t: Date.now(), html: body.innerHTML, title: title.value }; }
 
   function scheduleSave() {
-    $('.saved').textContent = '';
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => save(), CONFIG.autosaveDelayMs);
   }
@@ -167,8 +166,15 @@ export function openEditor(root, entry, { onBack, onMenu, onCollections, onOpenE
       entry.title = title.value;
       pushHistory();
     }
-    await S.saveEntry(entry);
-    $('.saved').textContent = 'Saved';
+    const flag = $('.saved');
+    try {
+      await S.saveEntry(entry);
+      if (flag.textContent) { flag.textContent = ''; flag.onclick = null; }
+    } catch (e) {
+      flag.textContent = 'Not saved · retry';
+      flag.onclick = () => save(true);
+      return;
+    }
     updateWordCount();
     renderPlace();
   }
