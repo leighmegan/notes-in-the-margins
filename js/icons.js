@@ -1,5 +1,6 @@
 // App icon set: simple outline SVGs that take the current text color.
 const P = {
+  spacing: '<path d="M10 6h10M10 12h10M10 18h10M5 4v16M3 6l2-2 2 2M3 18l2 2 2-2"/>',
   entrylink: '<path d="M7 3.5h7l4 4v4M14 3.5v4h4M7 3.5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h4"/><path d="M15 18.5a2.5 2.5 0 0 0 3.5 0l1.5-1.5a2.5 2.5 0 0 0-3.5-3.5l-.6.6M17 16.5a2.5 2.5 0 0 0-3.5 0L12 18a2.5 2.5 0 0 0 3.5 3.5l.6-.6"/>',
   folder: '<path d="M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
   book: '<path d="M5 5.5A1.5 1.5 0 0 1 6.5 4H19v14H6.5A1.5 1.5 0 0 0 5 19.5zM5 19.5A1.5 1.5 0 0 0 6.5 21H19M9 8h6"/>',

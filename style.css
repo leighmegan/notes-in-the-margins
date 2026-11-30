@@ -385,3 +385,10 @@ a[href^="#/entry/"]:not(.body a){-webkit-touch-callout:none;-webkit-user-select:
 .title-input{font-size:var(--fs-t)}
 .body h2{font-size:var(--fs-h);font-weight:650;margin:1rem 0 .35rem}
 .body h3{font-size:var(--fs-sh);font-weight:600;margin:.85rem 0 .3rem}
+/* spacing: defaults from Settings (--lh, --ps), per-paragraph overrides via data-lh / data-ps */
+.body{line-height:var(--lh,1.5)}
+.body p,.body blockquote,.body ul>li,.body ol>li{margin-bottom:var(--ps,.6rem)}
+.body ul,.body ol{margin-bottom:0}
+.body ul.checklist>li{margin-top:0}
+.body [data-lh="1"]{line-height:1}.body [data-lh="1.15"]{line-height:1.15}.body [data-lh="1.5"]{line-height:1.5}.body [data-lh="2"]{line-height:2}
+.body [data-ps="0"]{margin-bottom:0}.body [data-ps="s"]{margin-bottom:.3rem}.body [data-ps="m"]{margin-bottom:.6rem}.body [data-ps="l"]{margin-bottom:1.1rem}

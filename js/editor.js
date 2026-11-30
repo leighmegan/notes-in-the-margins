@@ -8,7 +8,7 @@ import { esc, h, sheet, promptDialog, confirmDialog, toast, fmtDate, plainText, 
 const LABELS = {
   bold: 'Bold', italic: 'Italic', underline: 'Underline', strike: 'Strikethrough', highlight: 'Highlight', link: 'Link',
   heading: 'Heading', subheading: 'Subheading', body: 'Body text', bullets: 'Bulleted list', numbers: 'Numbered list',
-  checklist: 'Checklist', indent: 'Indent', outdent: 'Unindent', undo: 'Undo', redo: 'Redo', entrylink: 'Link to another entry',
+  checklist: 'Checklist', indent: 'Indent', outdent: 'Unindent', undo: 'Undo', redo: 'Redo', entrylink: 'Link to another entry', spacing: 'Spacing',
 };
 
 const WEATHER = { 0: 'Clear', 1: 'Mostly clear', 2: 'Partly cloudy', 3: 'Overcast', 45: 'Fog', 48: 'Fog', 51: 'Drizzle', 53: 'Drizzle', 55: 'Drizzle',
@@ -171,6 +171,40 @@ export function openEditor(root, entry, { onBack, onMenu, onCollections, onOpenE
     $('.saved').textContent = 'Saved';
     updateWordCount();
     renderPlace();
+  }
+
+  // Spacing for the selected text (or the paragraph the cursor is in).
+  function pickSpacing() {
+    return sheet('Spacing', (b, close) => {
+      const chips = (map, kind) => Object.entries(map).map(([v, l]) => `<button class="chip pick" data-${kind}="${v}">${esc(l)}</button>`).join('');
+      b.innerHTML = `<p class="small soft">For the selected text, or the paragraph your cursor is in.</p>
+        <label class="lbl">Line spacing</label><div class="chips">${chips(CONFIG.lineSpacing, 'lh')}</div>
+        <label class="lbl" style="margin-top:.8rem;display:block">Paragraph spacing</label><div class="chips">${chips(CONFIG.paragraphSpacing, 'ps')}</div>
+        <div class="row end"><button class="btn" data-a="reset">Back to default</button><button class="btn" data-a="done">Done</button></div>`;
+      b.querySelectorAll('[data-lh]').forEach((x) => (x.onclick = () => close({ lh: x.dataset.lh })));
+      b.querySelectorAll('[data-ps]').forEach((x) => (x.onclick = () => close({ ps: x.dataset.ps })));
+      b.querySelector('[data-a=reset]').onclick = () => close({ reset: true });
+      b.querySelector('[data-a=done]').onclick = () => close(null);
+    });
+  }
+  function applySpacing(range, pick) {
+    const blocks = [...body.querySelectorAll('p,h2,h3,li,blockquote')].filter((el) => {
+      if (!range) return false;
+      try { return range.intersectsNode(el); } catch { return false; }
+    });
+    // Caret only: just its own paragraph (the innermost block holding it).
+    let targets = blocks;
+    if (range?.collapsed) {
+      const n = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+      const own = n?.closest('p,h2,h3,li,blockquote');
+      targets = own && body.contains(own) ? [own] : [];
+    }
+    if (!targets.length) { toast('Put the cursor in a paragraph first'); return; }
+    for (const el of targets) {
+      if (pick.reset) { el.removeAttribute('data-lh'); el.removeAttribute('data-ps'); }
+      if (pick.lh) el.setAttribute('data-lh', pick.lh);
+      if (pick.ps) el.setAttribute('data-ps', pick.ps);
+    }
   }
 
   // Link to another entry: pick it from a searchable list (no special typing to remember).
@@ -344,6 +378,15 @@ export function openEditor(root, entry, { onBack, onMenu, onCollections, onOpenE
         if (ul?.classList.contains('checklist')) { exec('insertUnorderedList'); }
         else if (ul) ul.classList.add('checklist');
         else { exec('insertUnorderedList'); closest('ul')?.classList.add('checklist'); }
+        break;
+      }
+      case 'spacing': {
+        rememberRange();
+        const range = savedRange;
+        const pick = await pickSpacing();
+        restoreRange();
+        if (!pick) return;
+        applySpacing(range, pick);
         break;
       }
       case 'entrylink': {

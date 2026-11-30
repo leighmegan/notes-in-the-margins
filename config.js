@@ -49,7 +49,7 @@ export const CONFIG = {
   toolbar: [
     // One row that scrolls sideways. The first nine show without scrolling on an iPhone.
     ['indent', 'outdent', 'checklist', 'bold', 'italic', 'heading', 'subheading', 'undo', 'redo',
-      'entrylink', 'bullets', 'numbers', 'body', 'underline', 'strike', 'highlight', 'link'],
+      'spacing', 'entrylink', 'bullets', 'numbers', 'body', 'underline', 'strike', 'highlight', 'link'],
   ],
 
   // Collection icons and colors offered when you make or edit a collection.
@@ -69,6 +69,14 @@ export const CONFIG = {
       accent: '#2D4FA8', accentText: '#FFFFFF', check: '#2F7A5E', danger: '#B3261E', highlight: '#FFF1A8',
     },
   },
+
+  // Spacing choices. Line = space between lines in a paragraph; paragraph = gap after each
+  // paragraph or list item. Defaults are set in Settings; the toolbar overrides selected text.
+  lineSpacing: { '1': 'Single', '1.15': '1.15', '1.5': '1.5', '2': 'Double' },
+  paragraphSpacing: { '0': 'None', 's': 'Small', 'm': 'Medium', 'l': 'Large' },
+  paragraphSpacingRem: { '0': 0, s: 0.3, m: 0.6, l: 1.1 },
+  defaultLineSpacing: '1.5',
+  defaultParagraphSpacing: 'm',
 
   // The mark in front of bulleted list items (not checklists). Any short text works, e.g. '•'.
   bulletMarker: '–',

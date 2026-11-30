@@ -1,7 +1,7 @@
 // Keeps entry bodies to a small, predictable set of tags so old entries always render the same.
 const ALLOWED = {
-  P: [], BR: [], B: [], STRONG: [], I: [], EM: [], U: [], S: [], STRIKE: [], MARK: [],
-  A: ['href'], H2: [], H3: [], UL: ['class'], OL: [], LI: ['data-checked'], BLOCKQUOTE: [],
+  P: ['data-lh', 'data-ps'], BR: [], B: [], STRONG: [], I: [], EM: [], U: [], S: [], STRIKE: [], MARK: [],
+  A: ['href'], H2: ['data-lh', 'data-ps'], H3: ['data-lh', 'data-ps'], UL: ['class'], OL: [], LI: ['data-checked', 'data-lh', 'data-ps'], BLOCKQUOTE: ['data-lh', 'data-ps'],
 };
 const RENAME = { STRONG: 'B', EM: 'I', STRIKE: 'S', DEL: 'S', H1: 'H2', H4: 'H3', H5: 'H3', H6: 'H3', DIV: 'P' };
 
@@ -41,6 +41,8 @@ function copyChildren(from, to) {
       if (v == null) continue;
       if (attr === 'href' && !/^(https?:|mailto:|tel:)/i.test(v) && !/^#\/entry\/[\w-]+$/.test(v)) continue;
       if (attr === 'class' && v !== 'checklist') continue;
+      if (attr === 'data-lh' && !['1', '1.15', '1.5', '2'].includes(v)) continue;
+      if (attr === 'data-ps' && !['0', 's', 'm', 'l'].includes(v)) continue;
       e.setAttribute(attr, v);
     }
     if (tag === 'A' && !e.getAttribute('href')?.startsWith('#/entry/')) { e.setAttribute('target', '_blank'); e.setAttribute('rel', 'noopener'); }

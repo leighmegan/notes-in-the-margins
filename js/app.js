@@ -29,6 +29,15 @@ let searchState = { q: '', type: 'all', year: 'all' };
   document.title = CONFIG.appName;
 })();
 
+// Default spacing (Settings) as CSS variables; per-paragraph choices override them.
+function applySpacingDefaults() {
+  const st = S.state.settings;
+  const r = document.documentElement.style;
+  r.setProperty('--lh', st.lineSpacing || CONFIG.defaultLineSpacing);
+  r.setProperty('--ps', (CONFIG.paragraphSpacingRem[st.paragraphSpacing || CONFIG.defaultParagraphSpacing]) + 'rem');
+}
+S.onChange((what) => { if (what === 'unlock' || what === 'settings') applySpacingDefaults(); });
+
 // ---------- routing ----------
 const go = (path) => { if (location.hash !== '#' + path) location.hash = path; else route(); };
 window.addEventListener('hashchange', () => route());
@@ -908,6 +917,12 @@ async function renderSettings() {
       <label class="switch"><input type="checkbox" data-set="autoWeather" ${S.state.settings.autoWeather !== false ? 'checked' : ''}><span></span> Weather</label>
     </div>
 
+    <h2 class="sec">Default spacing</h2>
+    <div class="card stack">
+      <div class="row"><span class="grow">Line spacing</span><select class="input compact" data-sp="lineSpacing" aria-label="Default line spacing">${Object.entries(CONFIG.lineSpacing).map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select></div>
+      <div class="row"><span class="grow">Paragraph spacing</span><select class="input compact" data-sp="paragraphSpacing" aria-label="Default paragraph spacing">${Object.entries(CONFIG.paragraphSpacing).map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select></div>
+    </div>
+
     <h2 class="sec">Extras</h2>
     <div class="card stack">
       ${CONFIG.extras.map((k) => `<label class="switch"><input type="checkbox" data-ex="${k}" ${ex[k] !== false ? 'checked' : ''}><span></span> ${esc(CONFIG.extraLabels[k])}</label>`).join('')}
@@ -920,7 +935,7 @@ async function renderSettings() {
       <a class="menu-item" href="#/trash">${icon('trash')}<span class="grow">Trash</span><span class="small faint">${S.trashedEntries().length || ''}</span></a>
       <button class="menu-item" data-a="share">${icon('share')}<span class="grow">Share this app</span></button>
     </div>
-    <p class="small faint center">${S.liveEntries().length} entries${est ? ` · ${(est.usage / 1048576).toFixed(1)} MB` : ''} · v2.5.1</p>
+    <p class="small faint center">${S.liveEntries().length} entries${est ? ` · ${(est.usage / 1048576).toFixed(1)} MB` : ''} · v2.6.0</p>
   `);
   app.querySelector('[data-a=method]').value = method;
 
@@ -1029,6 +1044,9 @@ async function renderSettings() {
     try { await S.changePassphrase(oldP, newP); toast('Passphrase changed. Update it in Bitwarden, and make a new backup.'); } catch (x) { toast(x.message); }
   });
   on('lock', () => { S.lock(); route(); });
+  app.querySelector('[data-sp=lineSpacing]').value = S.state.settings.lineSpacing || CONFIG.defaultLineSpacing;
+  app.querySelector('[data-sp=paragraphSpacing]').value = S.state.settings.paragraphSpacing || CONFIG.defaultParagraphSpacing;
+  app.querySelectorAll('[data-sp]').forEach((sel) => (sel.onchange = async () => { S.state.settings[sel.dataset.sp] = sel.value; await S.saveSettings(); applySpacingDefaults(); }));
   app.querySelectorAll('[data-set]').forEach((c) => (c.onchange = async () => { S.state.settings[c.dataset.set] = c.checked; await S.saveSettings(); }));
   app.querySelectorAll('[data-ex]').forEach((c) => (c.onchange = async () => {
     S.state.settings.extrasEnabled = { ...(S.state.settings.extrasEnabled || {}), [c.dataset.ex]: c.checked }; await S.saveSettings();
