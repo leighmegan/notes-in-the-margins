@@ -83,5 +83,5 @@ export const CONFIG = {
 
   // Font sizes (system font throughout).
   // Title > Heading > Subheading > body, each a clear step smaller.
-  fontSizes: { title: '1.5rem', heading: '1.22rem', subheading: '1.06rem', body: '1rem' },
+  fontSizes: { title: '1.4rem', heading: '1.15rem', subheading: '1rem', body: '0.875rem' },
 };
